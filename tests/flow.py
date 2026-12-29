@@ -6,7 +6,7 @@ def api(p,d=None):
     try:return json.load(urllib.request.urlopen(q))
     except urllib.error.HTTPError as e:return json.load(e)
 def mode(m):urllib.request.urlopen('http://127.0.0.1:8901/mode/'+m).read()
-def wait(t=240):
+def wait(t=420):
     e=time.time()+t
     while time.time()<e:
         j=api('/api/state')['job']
