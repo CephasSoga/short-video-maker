@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -22,6 +23,7 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 55
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
@@ -33,6 +35,14 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: windows-test, path: out, retention-days: 3 }
+      - name: Keep the latest screenshots and videos in a private draft release
+        if: always() && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.draft and .name=="Test results")|.id')
+          for i in $id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$i"; done
+          gh release create test-results out/* --draft --repo "$GITHUB_REPOSITORY" --title "Test results" --notes "From the latest Windows test. Not a download for users."
+        env: { GH_TOKEN: "${{ github.token }}" }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: windows
