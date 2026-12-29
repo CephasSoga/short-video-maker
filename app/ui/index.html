@@ -1,0 +1,97 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Short Video Maker</title>
+<style>
+:root{--ink:#17202b;--mut:#5d6977;--line:#d5dbe1;--bg:#eef1f3;--card:#fff;--go:#c8321f;--go2:#a92716;--soft:#f6f8f9;--hi:#ffd60a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:28px;max-width:1160px;margin:0 auto;padding:26px 28px 40px}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+h1{font-size:25px;margin:0 0 14px;letter-spacing:-.01em}h2{font-size:17px;margin:0 0 10px}
+label.t,.t{display:block;font-weight:600;margin:20px 0 7px}
+textarea,input[type=text],input[type=password],select{width:100%;font:inherit;color:inherit;background:#fff;border:1px solid #aeb8c2;border-radius:8px;padding:10px 12px}
+textarea{min-height:112px;resize:vertical;font-size:17px}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid #aeb8c2;background:#fff;color:inherit;padding:9px 14px}button:hover{background:var(--soft)}
+button.go{background:var(--go);border-color:var(--go);color:#fff;font-weight:700;font-size:19px;padding:14px 30px}button.go:hover{background:var(--go2)}button:disabled{opacity:.55;cursor:default}
+.seg{display:flex;flex-wrap:wrap;gap:8px}.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:0 22px}.hint{color:var(--mut);font-size:14px;margin:6px 0 0}
+.chk{display:flex;gap:9px;align-items:center;margin-top:12px}.chk input{width:19px;height:19px;margin:0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.stage{aspect-ratio:9/16;max-height:520px;margin:0 auto;background:#17202b;border-radius:12px;color:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center}
+.stage video{width:100%;height:100%;object-fit:contain;background:#000}.stage .ph{padding:26px;color:#c3ccd5}
+.bar{height:12px;background:#dfe4e9;border-radius:6px;overflow:hidden;margin:14px 0 8px}.bar i{display:block;height:100%;background:var(--go);width:0;transition:width .6s}
+.err{background:#fff1ee;border:1px solid #e9a89d;border-radius:8px;padding:12px 14px;margin:14px 0}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.post{white-space:pre-wrap;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:15px;user-select:text}
+ul.v{list-style:none;margin:0;padding:0}ul.v li{border-top:1px solid var(--line)}ul.v button{width:100%;text-align:left;border:0;border-radius:0;padding:10px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dialog{border:1px solid var(--line);border-radius:12px;padding:24px;max-width:600px;color:inherit}dialog::backdrop{background:#17202b88}
+dialog ol{padding-left:22px}dialog li{margin:6px 0}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style></head><body><main>
+<section id="form"><div class="top"><h1>What should your video be about?</h1><button id="set">Settings</button></div>
+<div class="seg" id="mode" role="group" aria-label="How to use what you type"><button data-v="0">Write it for me</button><button data-v="1">Say my exact words</button></div>
+<label class="t" for="prompt" id="plabel">Your idea</label>
+<textarea id="prompt" maxlength="3000"></textarea><p class="hint" id="count"></p>
+<div class="t" id="sl">Style</div><div class="seg" id="style" role="group" aria-labelledby="sl"></div>
+<p class="hint" id="wordshint" hidden>Animated captions on a moving colour background. This works without internet, and the voice says exactly what you type.</p>
+<div id="customw"><label class="t" for="custom">Or describe any other style</label><input type="text" id="custom" maxlength="300" placeholder="Example: 1950s travel poster, stained glass, crayon drawing"></div>
+<div class="row"><div id="lenw"><div class="t" id="ll">Length</div><div class="seg" id="seconds" role="group" aria-labelledby="ll"><button data-v="15">15 sec</button><button data-v="30">30 sec</button><button data-v="45">45 sec</button><button data-v="60">60 sec</button></div></div>
+<div><div class="t" id="shl">Shape</div><div class="seg" id="shape" role="group" aria-labelledby="shl"><button data-v="tall" title="TikTok, Reels, Shorts">Tall</button><button data-v="square" title="Feed posts">Square</button><button data-v="wide" title="YouTube, Facebook">Wide</button></div><p class="hint" id="shapehint"></p></div>
+<div><label class="t" for="lang">Language</label><select id="lang"></select></div><div><label class="t" for="voice">Voice</label><select id="voice"></select></div>
+<div><label class="t" for="music">Music</label><select id="music"></select></div><div><label class="chk" id="capw" style="margin-top:52px"><input type="checkbox" id="captions" checked> Show captions on screen</label></div></div>
+<div id="ferr" class="err" role="alert" hidden></div>
+<p style="margin:24px 0 0"><button class="go" id="go">Make my video</button></p><p class="hint" id="timehint"></p></section>
+<aside><div class="panel" aria-live="polite"><div class="stage" id="stage"><div class="ph">Your video will appear here</div></div>
+<div id="prog" hidden><div class="bar"><i id="fill"></i></div><strong id="st"></strong><div class="hint" id="dt"></div><div class="acts"><button id="cancel">Cancel</button></div></div>
+<div id="fail" hidden><div class="err" id="ferr2"></div><div class="acts"><button id="retry">Try again</button><button id="copylog">Copy details</button></div></div>
+<div id="done" hidden><strong id="vn"></strong><div class="acts"><button id="show">Show the file</button><button id="copy">Copy post text</button><button id="del">Delete</button></div><div class="post" id="post" hidden></div>
+<p class="hint">When you post it, switch on the site’s “AI-generated” label. TikTok, YouTube and Instagram ask for it.</p></div></div>
+<div class="panel" style="margin-top:18px" id="listw" hidden><h2>My videos</h2><ul class="v" id="list"></ul></div></aside></main>
+<dialog id="dlg"><h2>Faster pictures, no logo</h2>
+<div id="haskey" hidden><p>The free picture key is active. Pictures take a few seconds each and have no logo.</p><div class="acts"><button id="share">Save key file for another PC</button><button id="rmkey">Remove key</button></div><p class="hint">To set up someone else, put the key file in the same folder as the installer before they run it. The app then uses it automatically. Only share it with people you trust.</p></div>
+<div id="nokey"><p>Without a key, each picture takes about 45 seconds and carries a small Pollinations logo in the corner. A free Cloudflare key removes both. It needs no bank card and takes about five minutes, once.</p>
+<ol><li>Make a free account at <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noreferrer">dash.cloudflare.com</a>. Stay on the Free plan.</li><li>Open <b>Workers AI</b>, then choose <b>Use REST API</b>.</li><li>Choose <b>Create a Workers AI API Token</b>, then <b>Create API Token</b>, and copy it below.</li><li>Copy the <b>Account ID</b> from the same page.</li></ol>
+<label class="t" for="acc">Account ID</label><input type="text" id="acc" autocomplete="off" spellcheck="false"><label class="t" for="tok">API token</label><input type="password" id="tok" autocomplete="off">
+<div class="err" id="kerr" role="alert" hidden></div><div class="acts"><button id="savekey">Test and save</button></div></div>
+<div class="acts" style="justify-content:space-between;margin-top:20px"><span class="hint" id="ver"></span><button id="close">Close</button></div></dialog>
+<script>
+const B=/*BOOT*/,$=i=>document.getElementById(i);let S={mode:"0",style:"auto",seconds:"30",shape:"tall"},cur=null,shownFor=null,last=null,key=false;
+try{Object.assign(S,JSON.parse(localStorage.s||"{}"))}catch{}
+const api=async(p,d)=>{let r;try{r=await fetch(p,{method:d?"POST":"GET",headers:{"X-Token":B.token},body:d&&JSON.stringify(d)})}catch{throw Error("The app has closed. Open it again from its icon.")}const j=await r.json();if(!r.ok)throw Error(j.error||"Something went wrong.");return j};
+const opt=(e,a,v)=>{e.innerHTML="";a.forEach(([k,t])=>e.add(new Option(t,k)));if(a.some(x=>x[0]==v))e.value=v};
+B.styles.forEach(([k,t])=>{const b=document.createElement("button");b.dataset.v=k;b.textContent=t;$("style").append(b)});
+opt($("lang"),Object.entries(B.langs),S.lang||"en");opt($("music"),Object.entries(B.moods),S.music||"upbeat");
+const voices=()=>opt($("voice"),B.voices[$("lang").value].map((t,i)=>[String(i),t]),S.voice);voices();$("captions").checked=S.captions!==false;$("custom").value=S.custom||"";$("prompt").value=S.prompt||"";
+const own=()=>S.mode=="1"||S.style=="words";
+function paint(){for(const g of["mode","style","seconds","shape"])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==(g=="mode"&&own()?"1":S[g]));
+ $("mode").children[0].disabled=S.style=="words";$("plabel").textContent=own()?"The words the voice will say":"Your idea";
+ $("prompt").placeholder=own()?"Type or paste the full text, up to about 150 words.":"Example: A lonely lighthouse keeper befriends a whale. Cosy and a bit magical.";
+ $("lenw").hidden=own();$("customw").hidden=$("capw").hidden=S.style=="words";$("wordshint").hidden=S.style!="words";
+ $("shapehint").textContent={tall:"For TikTok, Reels and Shorts",square:"For feed posts",wide:"For YouTube and Facebook"}[S.shape];
+ const w=$("prompt").value.trim().split(/\s+/).filter(Boolean).length,s=Math.round(w/B.wps[$("lang").value]);
+ $("count").textContent=own()&&w?`About ${Math.max(s,1)} seconds of talking.`+(s>62?" That is over the 60-second limit, please shorten it.":""):"";
+ const secs=own()?Math.min(60,Math.max(15,s)):+S.seconds,n=Math.max(3,Math.round(secs/5.5)),m=S.style=="words"?2:key?3:Math.ceil(n*.85+3);
+ $("timehint").textContent=`Takes about ${m} minutes. You can use your PC for other things meanwhile.`;
+ Object.assign(S,{lang:$("lang").value,voice:$("voice").value,music:$("music").value,captions:$("captions").checked,custom:$("custom").value,prompt:$("prompt").value});localStorage.s=JSON.stringify(S)}
+for(const g of["mode","style","seconds","shape"])$(g).onclick=e=>{const b=e.target.closest("button");if(b&&!b.disabled){S[g]=b.dataset.v;paint()}};
+$("lang").onchange=()=>{voices();paint()};for(const i of["voice","music","captions","custom"])$(i).onchange=paint;$("prompt").oninput=paint;
+const say=(e,m)=>{$(e).textContent=m||"";$(e).hidden=!m};
+$("go").onclick=async()=>{say("ferr");$("go").disabled=true;try{draw(await api("/api/make",{prompt:$("prompt").value,own:own(),style:S.style,custom_style:S.style=="words"?"":$("custom").value,seconds:+S.seconds,shape:S.shape,lang:$("lang").value,voice:+$("voice").value,music:$("music").value,captions:$("captions").checked}));$("stage").scrollIntoView({block:"nearest"})}catch(e){say("ferr",e.message);$("go").disabled=false}};
+$("retry").onclick=async()=>{try{draw(await api("/api/retry",{}))}catch(e){say("ferr2",e.message)}};
+$("cancel").onclick=async()=>{$("cancel").disabled=true;try{draw(await api("/api/cancel",{}))}catch{}};
+const copy=async(b,t)=>{const o=b.dataset.o||(b.dataset.o=b.textContent);try{await navigator.clipboard.writeText(t);b.textContent="Copied"}catch{b.textContent="Could not copy"}setTimeout(()=>b.textContent=o,1600)};
+$("copylog").onclick=async e=>{const b=e.currentTarget;copy(b,(await api("/api/log")).log)};$("copy").onclick=e=>copy(e.currentTarget,cur.post);
+$("show").onclick=()=>api("/api/show",{name:cur.name}).catch(e=>say("ferr",e.message));
+let sure=0;$("del").onclick=async e=>{const b=e.currentTarget;if(!sure){sure=setTimeout(()=>{sure=0;b.textContent="Delete"},3500);b.textContent="Delete for good?";return}clearTimeout(sure);sure=0;b.textContent="Delete";const n=cur.name;ph("Your video will appear here");cur=null;$("done").hidden=true;await new Promise(r=>setTimeout(r,300));try{await api("/api/delete",{name:n})}catch(x){say("ferr",x.message)}list()};
+function ph(t){$("stage").innerHTML="";const d=document.createElement("div");d.className="ph";d.textContent=t;$("stage").append(d)}
+function play(v){cur=v;$("stage").innerHTML="";const e=document.createElement("video");e.controls=true;e.playsInline=true;e.src="/video/"+encodeURIComponent(v.name)+"?t="+encodeURIComponent(B.token);$("stage").append(e);$("vn").textContent=v.name.replace(/\.mp4$/i,"");$("post").textContent=v.post;$("post").hidden=$("copy").hidden=!v.post;$("done").hidden=false;$("prog").hidden=$("fail").hidden=true}
+async function list(pick){const l=await api("/api/videos").catch(()=>[]);$("listw").hidden=!l.length;$("list").innerHTML="";for(const v of l){const li=document.createElement("li"),b=document.createElement("button");b.textContent=v.name.replace(/\.mp4$/i,"");b.onclick=()=>{if(!last||last.status!="working")play(v)};li.append(b);$("list").append(li)}const p=pick&&l.find(v=>v.name==pick);if(p)play(p);return l}
+const mins=s=>s<50?"less than a minute left":`about ${Math.round(s/60)} minute${Math.round(s/60)==1?"":"s"} left`;
+function draw(s){const j=s.job;last=j;if(key!=s.key){key=s.key;paint()}$("haskey").hidden=!key;$("nokey").hidden=key;const w=j&&j.status=="working";$("go").disabled=!!w;
+ if(w){$("done").hidden=$("fail").hidden=true;$("prog").hidden=false;$("cancel").disabled=false;$("fill").style.width=j.pct+"%";$("st").textContent=j.stage;$("dt").textContent=[j.detail,j.eta&&mins(j.eta)].filter(Boolean).join(", ");const t=j.scenes.join("\n\n")||"Working on it";if(!$("stage").firstChild||$("stage").textContent!=t){ph(t);$("stage").firstChild.style.cssText="white-space:pre-wrap;text-align:left;overflow:auto;max-height:100%;font-size:15px"}}
+ else if(j&&shownFor!=j.id+j.status){$("prog").hidden=true;if(j.status=="done"){say("ferr");list(j.result)}else if(j.status=="failed"){ph("The video is not finished");say("ferr2",j.error);$("fail").hidden=false}else if(j.status=="cancelled"){ph("Cancelled")}}
+ shownFor=j?j.id+j.status:null}
+let dead=0;async function tick(){try{draw(await api("/api/state"));if(dead){dead=0;say("ferr")}}catch(e){if(++dead>2)say("ferr",e.message)}setTimeout(tick,1000)}
+$("set").onclick=()=>$("dlg").showModal();$("close").onclick=()=>$("dlg").close();$("ver").textContent="Version "+B.version;
+$("savekey").onclick=async()=>{const b=$("savekey");b.disabled=true;b.textContent="Testing";say("kerr");try{draw(await api("/api/key",{account:$("acc").value,token:$("tok").value}));$("tok").value=""}catch(e){say("kerr",e.message)}b.disabled=false;b.textContent="Test and save"};
+$("rmkey").onclick=async()=>draw(await api("/api/key",{remove:true}));$("share").onclick=()=>api("/api/sharekey",{}).catch(e=>say("ferr",e.message));
+addEventListener("pagehide",()=>navigator.sendBeacon("/api/bye?t="+encodeURIComponent(B.token)));paint();list();tick();
+</script></body></html>

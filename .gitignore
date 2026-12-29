@@ -1,0 +1,8 @@
+stage2/
+dist/
+dl/
+__pycache__/
+*.so
+*.dll
+out/
+node_modules/
