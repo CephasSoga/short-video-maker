@@ -53,21 +53,27 @@ def write(o, wait):
     user = (f"Idea: {o['prompt']}\n\nVisual style: {st}\nLanguage of title, say, caption and hashtags: {LANGS[lang]}\n"
             f"Exactly {n} scenes. All the \"say\" text together must be {int(total*.93)} to {total} words, so about {max(5, total//n)} words per scene.")
     msgs = [{"role": "system", "content": sysm}, {"role": "user", "content": user}]
-    last = None
+    last = best = None
     for _ in range(3):
         try:
-            j = _json(net.chat(msgs, wait))
+            raw = net.chat(msgs, wait); j = _json(raw)
             sc = [{"say": _clean(s["say"]), "show": _clean(s["show"])} for s in j["scenes"] if _clean(s.get("say", ""))]
             if len(sc) < 2 or any(not s["show"] for s in sc): raise ValueError("incomplete script")
-            if words(" ".join(s["say"] for s in sc)) < total * .5: raise ValueError("script too short")
             while len(sc) > 3 and words(" ".join(s["say"] for s in sc)) > total * 1.12:
                 sc.pop(-2)      # keep the hook and the ending
-            return {"title": _clean(j.get("title") or "")[:60] or o["prompt"][:40], "look": _clean(j.get("look") or ""), "scenes": sc,
-                    "caption": str(j.get("caption") or "").strip()[:400], "hashtags": [("#" + re.sub(r"\W", "", str(h))) for h in (j.get("hashtags") or [])][:8]}
+            got = words(" ".join(s["say"] for s in sc))
+            r = {"title": _clean(j.get("title") or "")[:60] or o["prompt"][:40], "look": _clean(j.get("look") or ""), "scenes": sc,
+                 "caption": str(j.get("caption") or "").strip()[:400], "hashtags": [("#" + re.sub(r"\W", "", str(h))) for h in (j.get("hashtags") or [])][:8]}
+            if best is None or got > best[0]: best = (got, r)
+            if got >= total * .78: return r
+            logging.warning("script has %d of %d words, asking for more", got, total)
+            msgs = msgs[:2] + [{"role": "assistant", "content": raw[-6000:]}, {"role": "user", "content":
+                f"That is only {got} spoken words, which is too short. Keep the story and the {n} scenes, but make every \"say\" two full sentences or one long one, about {max(8, round(total * 1.1 / n))} words each, with more detail and feeling. Reply with the whole JSON object again."}]
         except net.Http as e:
             last = e; break
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             last = e; logging.warning("script reply unusable: %r", e)
+    if best and best[0] >= max(12, total * .35): return best[1]   # a little short is still a video; the pauses are spread out later
     logging.error("script failed: %r", last)
     if isinstance(last, net.Http) and last.code == 0:
         raise Friendly("Could not reach the free script-writing service. Check the internet connection and press “Try again”.")

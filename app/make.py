@@ -76,7 +76,7 @@ class Job:
             for t in re.findall(r"[^.!?…]+[.!?…]*[\"”’)]*", x["say"]):
                 if re.search(r"\w", t): ph.append({"scene": i, "text": t.strip()})
         target, own, speed = o["seconds"], o.get("own") or o["style"] == "words", 1.0
-        lo, hi = (15, 60) if own else (target * .9, min(60, target * 1.05))
+        lo, hi = (15, 60) if own else (max(15, target * .9), min(60, target * 1.05))
         for attempt in range(3):
             for k, p in enumerate(ph): p["out"] = s.p(f"v{k}.wav")
             sid = o["sid"]
@@ -94,17 +94,17 @@ class Job:
             total = s.layout(ph, 0)[1]
         if total > 60: raise Friendly("Those words take longer than 60 seconds to say. Please shorten them a little.")
         n = len(sc["scenes"])
-        extra = min(1.2 if own else .6, max(0, lo - total) / n)   # short scripts get a little more air between scenes
+        extra = min(2.5, max(0, lo - total) / n)   # short scripts get a little more air between scenes
         cuts, total = s.layout(ph, extra)
         return {"phrases": ph, "cuts": cuts, "total": max(total, 15.0)}
 
     @staticmethod
     def layout(ph, extra):
-        t, cuts, cur = .25, [0.0], 0
+        t, cuts, cur = .25 + extra * .3, [0.0], 0
         for p in ph:
-            if p["scene"] != cur: t += .12 + extra; cuts.append(t - .12); cur = p["scene"]
+            if p["scene"] != cur: t += .12 + extra; cuts.append(t - .12 - extra * .3); cur = p["scene"]
             p["start"] = t; t += p["dur"] + .13
-        return cuts, t + .9 + extra
+        return cuts, t + .9 + extra * .7
 
     def pictures(s, sc, wait):
         o = s.o; n = len(sc["scenes"]); w, h = GEN[o["shape"]]; seed = int(hashlib.md5(s.id.encode()).hexdigest()[:6], 16)

@@ -88,7 +88,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 import music, script, voice
                 boot = {"styles": [[k, v[0]] for k, v in script.STYLES.items()] + [["words", "Words only"]], "langs": script.LANGS, "wps": script.WPS, "voices": {k: [x[0] for x in v] for k, v in voice.VOICES.items()}, "moods": music.MOODS, "version": VERSION, "token": TOKEN}
                 h = open(os.path.join(HERE, "ui", "index.html"), encoding="utf-8").read().replace("/*BOOT*/", json.dumps(boot, ensure_ascii=False).replace("<", "\\u003c"))
-                return s.out(200, h.encode(), "text/html; charset=utf-8")
+                h = h.replace("/icon?t=", "/icon?t=" + TOKEN); return s.out(200, h.encode(), "text/html; charset=utf-8")
+            if s.u == "/icon": return s.out(200, open(os.path.join(HERE, "icon.ico"), "rb").read(), "image/x-icon")
             if s.u == "/api/state": return s.out(200, state())
             if s.u == "/api/videos": return s.out(200, videos())
             if s.u == "/api/log": return s.out(200, {"log": f"{APP} {VERSION}, {sys.getwindowsversion() if WIN else sys.platform}, {os.cpu_count()} cores\n" + "".join(open(LOG, encoding="utf-8", errors="replace").readlines()[-80:])})

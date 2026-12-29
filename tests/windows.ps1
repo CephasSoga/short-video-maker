@@ -15,6 +15,7 @@ function Check($what) { if ($LASTEXITCODE) { Get-Content "$env:D\log.txt" -Tail 
 $t = Get-Date; Start-Process -Wait "dist\Short Video Maker Setup.exe" /S; "installed in $([int]((Get-Date) - $t).TotalSeconds) s"
 if (-not (Test-Path $lnk)) { throw 'no desktop icon' }
 
+& "$app\python\python.exe" -I tests\short_script.py; Check "short script test"
 "--- stand-in services, opened from the desktop icon"
 $mock = Start-Process "$app\python\python.exe" "-I", "tests\mock.py", "8901", "0.4" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$shots\mock.txt"
 $env:SVM_IMG_URL = $env:SVM_TXT_URL = $env:SVM_CF_URL = 'http://127.0.0.1:8901'; $env:SVM_GAP = '0.5'
