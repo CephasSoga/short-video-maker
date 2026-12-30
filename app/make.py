@@ -25,7 +25,7 @@ class Wait:
 
 class Job:
     def __init__(s, jid, opts, folder):
-        s.id, s.o, s.dir = jid, opts, folder; s.cancelled = False; s.proc = None; s.stills = 0
+        s.id, s.o, s.dir = jid, opts, folder; s.cancelled = False; s.proc = None; s.stills = 0; s.full = s.finish = False
         s.stage, s.pct, s.detail, s.eta, s.status, s.error, s.result, s.title, s.shots = "start", 0, None, None, "working", None, None, "", []
     def check(s):
         if s.cancelled: raise Cancelled()
@@ -72,7 +72,7 @@ class Job:
             if not agnes.key(): raise Friendly("e_connect")
             for x in f.d["shots"]:   # "film again": give the shots that stayed pictures a new chance
                 if x["state"] == "picture": x.update(state="wait", id=None, tries=0, soft=False)
-            f.shoot(); s.stills = sum(x["state"] == "picture" for x in f.d["shots"])
+            f.shoot(); s.full = False; s.stills = sum(x["state"] == "picture" for x in f.d["shots"])
         else: s.pictures(sc, wait, f)
         s.depth(sc, f)
         out = s.render(sc, tl, f)
