@@ -150,7 +150,7 @@ def _who(sc, text): return "; ".join(f"{c['name']}: {c['looks']}" for c in sc["c
 def cast_prompt(sc, o):
     return _join(style_text(o), "Character reference: " + "; ".join(f"{c['name']}: {c['looks']}" for c in sc["cast"]), sc["look"], "Each shown once, full body, side by side, facing the viewer, plain light background, even light. No text, no letters")
 def still_prompt(sc, x, o, ref=False):
-    return _join(style_text(o), "Use exactly the same characters, clothes and art style as in the reference picture, in a new scene" if ref else "", x["show"], _who(sc, x["show"]), sc["look"], "A single full-frame image, no borders, no text, no letters")
+    return _join(style_text(o), "The reference picture only shows who the characters are: keep their faces, clothes and colors, but place them in a completely new scene with a new pose, angle and framing, caught in the middle of the action, looking at what they do and not at the camera" if ref else "", x["show"], _who(sc, x["show"]), sc["look"], "A single full-frame image, no borders, no text, no letters")
 def plain_prompt(sc, o): return _join(style_text(o) or "beautiful cinematic scenery", f"Scenic, peaceful background about {sc['title']}", "No people, no text")
 def clip_prompt(sc, x, o, still):
     return _join(style_text(o), "" if still else x["show"], "" if still else _who(sc, x["show"]), x["move"] or "gentle natural movement in the scene", f"Camera: {x['camera']}", "" if still else sc["look"],

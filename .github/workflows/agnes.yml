@@ -15,4 +15,4 @@ jobs:
           (while sleep 40; do tail -c 60000 run.txt > live.txt; gh release upload $R live.txt --clobber >/dev/null 2>&1; done) & L=$!
           set +e; timeout 85m python3 $(cat tests/live_job) > run.txt 2>&1; c=$?; kill $L; tail -c 6000 run.txt
           rm -f out/*.tmp; gh release upload $R run.txt out/* --clobber; exit $c
-        env: { SVM_AGNES_KEY: "${{ secrets.AGNES_API_KEY }}", GH_TOKEN: "${{ github.token }}", SECS: "15", ONLY: "real cartoon3d anime clay" }
+        env: { SVM_AGNES_KEY: "${{ secrets.AGNES_API_KEY }}", GH_TOKEN: "${{ github.token }}", SECS: "15" }
