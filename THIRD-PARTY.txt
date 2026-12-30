@@ -5,6 +5,8 @@ FFmpeg with x264 (GPL v3), run as a separate program. Source: https://ffmpeg.org
 sherpa-onnx (Apache 2.0), which includes espeak-ng (GPL v3). Source: https://github.com/k2-fsa/sherpa-onnx and https://github.com/espeak-ng/espeak-ng
 Kokoro-82M voices (Apache 2.0). Depth Anything V2 Small (Apache 2.0). Poppins and Schibsted Grotesk fonts (SIL Open Font Licence, see app\fonts).
 
+The sample pictures of the looks were made with Agnes AI.
+
 Because parts are under GPL v3, anyone you give this app to is also entitled to its source code. The app's own source is the readable "app" folder next to this file, and you may share it under GPL v3.
 
 Online services, used only when a video needs them: Agnes AI (script, pictures and filmed scenes, with your own account), and without an account Pollinations (script and pictures) or, if a key file was supplied, Cloudflare Workers AI. The idea you type is sent to them. The app also asks GitHub whether a newer version exists. Voice, captions, music and video assembly happen on this PC.
