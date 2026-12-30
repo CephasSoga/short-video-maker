@@ -1,29 +1,31 @@
-"""Turns the user's idea into scenes: what is said and what is shown."""
+"""Turns the user's idea into shots: what the camera sees, what moves, and what is said (often nothing)."""
 import json, logging, re
-import net
+import agnes, net
 from common import Friendly
 
-STYLES = {
- "auto": ("Match my idea", ""),
- "real": ("Realistic photo", "photorealistic photograph, natural light, sharp detail, 35mm lens"),
- "cinema": ("Movie look", "cinematic film still, dramatic lighting, shallow depth of field, rich color grading, anamorphic"),
- "cartoon3d": ("3D cartoon", "3D animated family film render, soft rounded characters, warm global illumination, vivid colors"),
- "anime": ("Anime", "anime illustration, clean line art, expressive, luminous painted background"),
- "comic": ("Comic book", "comic book panel art, bold ink outlines, halftone dots, dynamic angle, saturated colors"),
- "water": ("Watercolor", "delicate watercolor painting, visible paper texture, soft bleeding pigments"),
- "oil": ("Oil painting", "classical oil painting, visible brush strokes, rich chiaroscuro"),
- "clay": ("Clay", "stop-motion clay model scene, handmade plasticine texture, miniature set, studio lighting"),
- "pixel": ("Pixel art", "detailed 16-bit pixel art scene, limited palette"),
- "paper": ("Paper cut-out", "layered paper cut-out diorama, soft shadows between layers, craft texture"),
- "neon": ("Neon future", "futuristic neon-lit scene, rain reflections, magenta and cyan glow, atmospheric haze"),
- "retro": ("Vintage film", "1970s vintage film photo, faded warm colors, film grain, light leaks"),
- "flat": ("Flat graphic", "minimal flat vector illustration, simple geometric shapes, bold limited palette"),
- "dark": ("Dark fantasy", "dark fantasy concept art, moody fog, intricate detail, moonlit"),
+STYLES = {   # names shown to the user are in ui/text.js
+ "auto": "",
+ "real": "photorealistic live-action footage, natural light, sharp detail, 35mm lens",
+ "cinema": "cinematic film still, dramatic lighting, shallow depth of field, rich color grading, anamorphic",
+ "cartoon3d": "3D animated family film render, soft rounded characters, warm global illumination, vivid colors",
+ "anime": "anime illustration, clean line art, expressive, luminous painted background",
+ "comic": "comic book panel art, bold ink outlines, halftone dots, dynamic angle, saturated colors",
+ "water": "delicate watercolor painting, visible paper texture, soft bleeding pigments",
+ "oil": "classical oil painting, visible brush strokes, rich chiaroscuro",
+ "clay": "stop-motion clay model scene, handmade plasticine texture, miniature set, studio lighting",
+ "pixel": "detailed 16-bit pixel art scene, limited palette",
+ "paper": "layered paper cut-out diorama, soft shadows between layers, craft texture",
+ "neon": "futuristic neon-lit scene, rain reflections, magenta and cyan glow, atmospheric haze",
+ "retro": "1970s vintage film look, faded warm colors, film grain, light leaks",
+ "flat": "minimal flat vector illustration, simple geometric shapes, bold limited palette",
+ "dark": "dark fantasy concept art, moody fog, intricate detail, moonlit",
 }
+KINDS = ("film", "pictures", "words")
 LANGS = {"en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "pt": "Brazilian Portuguese"}
 WPS = {"en": 2.65, "es": 2.6, "fr": 2.7, "it": 2.5, "pt": 2.5}   # spoken words per second
+TALK = {"none": 0, "light": .36, "full": .9}   # share of the video in which somebody speaks
 
-def n_scenes(secs): return max(3, round(secs / 5.5))
+def n_shots(secs): return max(3, round(secs / 5))
 def words(t): return len(t.split())
 
 def _json(t):
@@ -38,53 +40,75 @@ def _clean(s):
 
 def style_text(o):
     custom = _clean(o.get("custom_style") or "")
-    return custom or STYLES.get(o.get("style"), STYLES["auto"])[1]
+    return custom or STYLES.get(o.get("style"), "")
+
+DIRECT = ('"look" (one sentence in English fixing the art style, palette, light and setting, so every shot matches), '
+          '"cast" (array, at most 3, of recurring characters or key objects, each an object with "name" and "looks": an exact English description of face, hair, build, clothes and colors; empty array if nothing recurs), ')
+SHOT = ('"show" describes in English, in under 40 words, the first frame of the shot: who (use the names from "cast"), where, framing. '
+        '"move" describes in English, in under 35 words, what visibly happens during the shot: one clear physical action a camera could film, with a start and an end, plus moving surroundings such as wind, water, light or crowds. '
+        '"camera" is one camera movement in English, such as "slow push in", "tracking alongside", "low angle, rising", "handheld follow" or "static". '
+        "Never ask for text, letters or logos on screen. Vary the framing: mix wide shots, medium shots and close-ups. ")
+
+def _shot(s):
+    try: sec = float(s.get("seconds") or 5)
+    except (TypeError, ValueError): sec = 5
+    return {"say": _clean(s.get("say") or ""), "show": _clean(s["show"]), "move": _clean(s.get("move") or ""), "camera": _clean(s.get("camera") or "slow push in"), "seconds": min(10, max(3, sec))}
+
+def _cast(j):
+    c = j.get("cast") if isinstance(j.get("cast"), list) else []
+    return [{"name": _clean(x["name"])[:40], "looks": _clean(x["looks"])[:300]} for x in c if isinstance(x, dict) and x.get("name") and x.get("looks")][:3]
+
+def _post(j): return {"caption": str(j.get("caption") or "").strip()[:400], "hashtags": [("#" + re.sub(r"\W", "", str(h))) for h in (j.get("hashtags") or [])][:8]}
 
 def write(o, wait):
-    secs, lang = o["seconds"], o["lang"]
-    n, total = n_scenes(secs), int(secs * WPS[lang] * .93)
-    st = style_text(o) or "choose the visual style that best fits the idea"
-    sysm = ("You write short vertical social media videos. Reply with one JSON object only, no other text. Keys: "
-            '"title" (max 6 words), "look" (one sentence in English fixing the art style, palette and the exact appearance of any recurring character, so every picture matches), '
-            '"scenes" (array of objects with "say" and "show"), "caption" (one catchy sentence to post with the video), "hashtags" (array of 5 strings). '
-            '"say" is the exact words the narrator speaks: natural, plain, no emojis, no stage directions. '
-            '"show" describes in English, in under 35 words, one still picture for that moment: subject, action, setting, framing. Never ask for text, letters or logos in a picture. '
-            "The first scene must hook the viewer in its first few words. The last scene must land the ending. Do not invent statistics, quotes or claims about real people.")
-    user = (f"Idea: {o['prompt']}\n\nVisual style: {st}\nLanguage of title, say, caption and hashtags: {LANGS[lang]}\n"
-            f"Exactly {n} scenes. All the \"say\" text together must be {int(total*.93)} to {total} words, so about {max(5, total//n)} words per scene.")
+    secs, lang, talk = o["seconds"], o["lang"], o.get("talk", "light")
+    n, total = n_shots(secs), int(secs * WPS[lang] * TALK[talk])
+    if talk == "none":
+        voice = 'There is no narrator at all: the story must be completely clear from what happens on screen. Set "say" to "" in every shot.'
+    elif talk == "light":
+        voice = (f'The pictures tell the story and the narrator says very little: {int(total*.7)} to {total} words in the whole video, in short lines on at most {max(1, round(n*.5))} of the shots. '
+                 'In all other shots "say" is "". The first and last shots are the best places for a line. Never narrate what can already be seen.')
+    else:
+        voice = f'The narrator speaks throughout. All the "say" text together must be {int(total*.93)} to {total} words, so about {max(5, total//n)} words per shot.'
+    sysm = ("You are a film director who makes short videos for social media. Reply with one JSON object only, no other text. Keys: "
+            '"title" (max 6 words), ' + DIRECT + '"shots" (array of objects with "seconds", "show", "move", "camera", "say"), "caption" (one catchy sentence to post with the video), "hashtags" (array of 5 strings). '
+            + SHOT + '"say" is the exact words a narrator speaks over the shot: natural, plain, no emojis, no stage directions. '
+            "Tell one small story with a beginning, a turn and an ending that lands. The first shot must hook the viewer at once with something surprising in motion. "
+            "Do not invent statistics, quotes or claims about real people, and do not show real people.")
+    user = (f"Idea: {o['prompt']}\n\nVisual style: {style_text(o) or 'choose the visual style that best fits the idea'}\nLanguage of title, say, caption and hashtags: {LANGS[lang]}\n"
+            f"Exactly {n} shots, whose \"seconds\" (4 to 8 each) add up to {secs}. {voice}")
     msgs = [{"role": "system", "content": sysm}, {"role": "user", "content": user}]
     last = best = None
     for _ in range(3):
         try:
-            raw = net.chat(msgs, wait); j = _json(raw)
-            sc = [{"say": _clean(s["say"]), "show": _clean(s["show"])} for s in j["scenes"] if _clean(s.get("say", ""))]
-            if len(sc) < 2 or any(not s["show"] for s in sc): raise ValueError("incomplete script")
-            while len(sc) > 3 and words(" ".join(s["say"] for s in sc)) > total * 1.12:
-                sc.pop(-2)      # keep the hook and the ending
-            got = words(" ".join(s["say"] for s in sc))
-            r = {"title": _clean(j.get("title") or "")[:60] or o["prompt"][:40], "look": _clean(j.get("look") or ""), "scenes": sc,
-                 "caption": str(j.get("caption") or "").strip()[:400], "hashtags": [("#" + re.sub(r"\W", "", str(h))) for h in (j.get("hashtags") or [])][:8]}
-            if best is None or got > best[0]: best = (got, r)
-            if got >= total * .78: return r
-            logging.warning("script has %d of %d words, asking for more", got, total)
-            msgs = msgs[:2] + [{"role": "assistant", "content": raw[-6000:]}, {"role": "user", "content":
-                f"That is only {got} spoken words, which is too short. Keep the story and the {n} scenes, but make every \"say\" two full sentences or one long one, about {max(8, round(total * 1.1 / n))} words each, with more detail and feeling. Reply with the whole JSON object again."}]
+            raw = net.chat(msgs, wait); j = _json(raw); shots = [_shot(s) for s in j["shots"]]
+            if len(shots) < 2 or any(not s["show"] for s in shots): raise ValueError("incomplete script")
+            if talk == "none":
+                for s in shots: s["say"] = ""
+            while len(shots) > 3 and (len(shots) > n + 1 or words(" ".join(s["say"] for s in shots)) > max(total, 1) * 1.15 and talk == "full"):
+                shots.pop(-2)      # keep the hook and the ending
+            got = words(" ".join(s["say"] for s in shots))
+            r = {"title": _clean(j.get("title") or "")[:60] or o["prompt"][:40], "look": _clean(j.get("look") or ""), "cast": _cast(j), "shots": shots, **_post(j)}
+            if best is None or abs(got - total) < abs(best[0] - total): best = (got, r)
+            if talk == "none" or got >= total * (.78 if talk == "full" else .3) and got <= total * 1.6: return r
+            logging.warning("script has %d of %d words, asking again", got, total)
+            more = (f"That is only {got} spoken words, which is too short. Keep the story and the {n} shots, but make every \"say\" two full sentences or one long one, about {max(8, round(total * 1.1 / n))} words each, with more detail and feeling."
+                    if got < total else f"That is {got} spoken words, which is too much. Keep the shots, but cut the narrator to at most {total} words in all.")
+            msgs = msgs[:2] + [{"role": "assistant", "content": raw[-9000:]}, {"role": "user", "content": more + " Reply with the whole JSON object again."}]
         except net.Http as e:
             last = e; break
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             last = e; logging.warning("script reply unusable: %r", e)
-    if best and best[0] >= max(12, total * .35): return best[1]   # a little short is still a video; the pauses are spread out later
+    if best and (talk != "full" or best[0] >= max(12, total * .35)): return best[1]   # a little short is still a video
     logging.error("script failed: %r", last)
-    if isinstance(last, net.Http) and last.code == 0:
-        raise Friendly("Could not reach the free script-writing service. Check the internet connection and press “Try again”.")
-    if isinstance(last, net.Http) and last.code == 402 and (last.retry or 0) > 600:
-        raise Friendly("This internet connection has used up today’s free script writing. It comes back at midnight UTC. Until then, choose “Say my exact words” and type what the voice should say, or add the free key in Settings.")
-    raise Friendly("The free script-writing service is busy right now. Press “Try again” in a few minutes, or choose “Say my exact words” and type what the voice should say.")
+    if isinstance(last, net.Http) and last.code == 0: raise Friendly("e_net")
+    if isinstance(last, net.Http) and last.code == 402 and (last.retry or 0) > 600: raise Friendly("e_script_quota")
+    raise Friendly("e_script")
 
-def split_own(text, secs_hint=None):
-    """The user's exact words, cut into scenes at sentence ends."""
+def split_own(text):
+    """The user's exact words, cut into shots at sentence ends."""
     text = _clean(text.replace("\n", " \n "))
-    sents = [s.strip() for s in re.findall(r"[^.!?…]+[.!?…]*[\"”’)]*", text) if re.search(r"\w", s)]
+    sents = [s.strip() for s in re.findall(r"[^.!?…]+[.!?…]*[\"”’»)]*", text) if re.search(r"\w", s)]
     parts = []
     for s in sents:
         while words(s) > 22:
@@ -99,27 +123,35 @@ def split_own(text, secs_hint=None):
 
 def own_words(o, wait):
     lines = split_own(o["prompt"])
-    if not lines: raise Friendly("Type the words you want the voice to say first.")
+    if not lines: raise Friendly("e_own")
     est = words(o["prompt"]) / WPS[o["lang"]]
-    if est > 68: raise Friendly(f"That is about {round(est)} seconds of talking. The limit is 60, so please shorten it to about {int(58*WPS[o['lang']])} words.")
-    r = {"title": " ".join(lines[0].split()[:6]).strip(" .,!?"), "look": "", "scenes": [{"say": l, "show": l} for l in lines], "caption": "", "hashtags": []}
-    if o.get("style") == "words": return r
-    msgs = [{"role": "system", "content": "Reply with one JSON object only. Keys: \"title\" (max 6 words), \"look\" (one English sentence fixing art style, palette and recurring characters), \"show\" (array of strings: for each numbered line, one still picture described in English in under 35 words; no text or logos in pictures), \"caption\" (one sentence to post with the video), \"hashtags\" (array of 5 strings)."},
-            {"role": "user", "content": f"Visual style: {style_text(o) or 'whatever fits best'}\nLanguage of title, caption, hashtags: {LANGS[o['lang']]}\n" + "\n".join(f"{i+1}. {l}" for i, l in enumerate(lines))}]
+    if est > 66: raise Friendly("e_long", s=round(est), w=int(56 * WPS[o["lang"]]))
+    if o["kind"] != "words": lines += [""] * max(0, 3 - len(lines))   # short text: let the pictures finish the story
+    r = {"title": " ".join(lines[0].split()[:6]).strip(" .,!?"), "look": "", "cast": [], "shots": [_shot({"say": l, "show": l or lines[0], "seconds": 5}) for l in lines], "caption": "", "hashtags": []}
+    if o["kind"] == "words": return r
+    msgs = [{"role": "system", "content": 'You are a film director. A narrator reads the numbered lines, one per shot. Reply with one JSON object only. Keys: "title" (max 6 words), ' + DIRECT + f'"shots" (array of exactly {len(lines)} objects with "show", "move", "camera"), "caption" (one sentence to post with the video), "hashtags" (array of 5 strings). ' + SHOT},
+            {"role": "user", "content": f"Visual style: {style_text(o) or 'whatever fits best'}\nLanguage of title, caption, hashtags: {LANGS[o['lang']]}\n" + "\n".join(f"{i+1}. {l or '(no words: a closing shot that ends the story)'}" for i, l in enumerate(lines))}]
     try:
         j = _json(net.chat(msgs, wait))
-        if len(j["show"]) == len(lines):
-            for s, d in zip(r["scenes"], j["show"]): s["show"] = _clean(d) or s["say"]
-        r.update(look=_clean(j.get("look") or ""), title=_clean(j.get("title") or "")[:60] or r["title"], caption=str(j.get("caption") or "").strip()[:400],
-                 hashtags=[("#" + re.sub(r"\W", "", str(h))) for h in (j.get("hashtags") or [])][:8])
+        if len(j["shots"]) == len(lines):
+            for s, d in zip(r["shots"], j["shots"]): d = _shot(d); s.update(show=d["show"] or s["show"], move=d["move"], camera=d["camera"])
+        r.update(look=_clean(j.get("look") or ""), cast=_cast(j), title=_clean(j.get("title") or "")[:60] or r["title"], **_post(j))
+    except Friendly: raise
     except Exception as e:   # not essential: the words themselves describe the pictures
         logging.warning("picture ideas failed, using the words: %r", e)
     return r
 
 def make(o, wait):
-    if o.get("style") == "words" or o.get("own"): return own_words({**o}, wait)
-    return write(o, wait)
+    try: return own_words(o, wait) if o["kind"] == "words" or o.get("own") else write(o, wait)
+    except agnes.Refused as e: logging.warning("script refused: %s", e); raise Friendly("e_refused")
 
-def picture_prompt(sc, look, o):
-    st = style_text(o)
-    return ". ".join(x.rstrip(". ") for x in (st, sc["show"], look) if x) + ". No text, no letters."
+def _join(*x): return ". ".join(p.rstrip(". ") for p in x if p) + "."
+def _who(sc, text): return "; ".join(f"{c['name']}: {c['looks']}" for c in sc["cast"] if c["name"].lower() in text.lower() or len(sc["cast"]) == 1)
+def cast_prompt(sc, o):
+    return _join(style_text(o), "Character reference: " + "; ".join(f"{c['name']}: {c['looks']}" for c in sc["cast"]), sc["look"], "Each shown once, full body, side by side, facing the viewer, plain light background, even light. No text, no letters")
+def still_prompt(sc, x, o, ref=False):
+    return _join(style_text(o), "Use exactly the same characters, clothes and art style as in the reference picture, in a new scene" if ref else "", x["show"], _who(sc, x["show"]), sc["look"], "A single full-frame image, no borders, no text, no letters")
+def plain_prompt(sc, o): return _join(style_text(o) or "beautiful cinematic scenery", f"Scenic, peaceful background about {sc['title']}", "No people, no text")
+def clip_prompt(sc, x, o, still):
+    return _join(style_text(o), "" if still else x["show"], "" if still else _who(sc, x["show"]), x["move"] or "gentle natural movement in the scene", f"Camera: {x['camera']}", "" if still else sc["look"],
+                 "One continuous take with no cuts, smooth believable motion, consistent characters. Natural sound of the scene only: nobody speaks, no music. No text, no subtitles")

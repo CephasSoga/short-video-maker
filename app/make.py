@@ -2,7 +2,7 @@
 import concurrent.futures as cf, ctypes, hashlib, logging, math, os, random, re, shutil, subprocess, sys, time, wave
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-import music, net, script, voice
+import agnes, film, music, net, script
 from common import HERE, WIN, Cancelled, Friendly, ffmpeg, load_json, models_dir, popen_flags, save_json, videos_dir
 
 FPS = 30
@@ -19,18 +19,22 @@ class Wait:
             s.job.check(); time.sleep(min(.25, max(0, end - time.time())))
     def __call__(s, kind):
         left = _next.get(kind, 0) - time.time()
-        if left > 600: raise Friendly(f"The free service needs a break. Press “Try again” in about {math.ceil(left/60)} minutes: finished parts are kept.")
+        if left > 600: raise Friendly("e_pics_day")
         s.sleep(max(0, left))
     def mark(s, kind, retry=None): _next[kind] = time.time() + (retry + .2 if retry else net.GAP)
 
 class Job:
     def __init__(s, jid, opts, folder):
-        s.id, s.o, s.dir = jid, opts, folder; s.cancelled = False; s.proc = None
-        s.stage, s.pct, s.detail, s.eta, s.status, s.error, s.result, s.scenes = "Starting", 0, "", None, "working", None, None, []
+        s.id, s.o, s.dir = jid, opts, folder; s.cancelled = False; s.proc = None; s.stills = 0
+        s.stage, s.pct, s.detail, s.eta, s.status, s.error, s.result, s.title, s.shots = "start", 0, None, None, "working", None, None, "", []
     def check(s):
         if s.cancelled: raise Cancelled()
-    def at(s, stage, pct, detail="", eta=None): s.check(); s.stage, s.pct, s.detail, s.eta = stage, pct, detail, eta
+    def at(s, stage, pct, detail=None, eta=None): s.check(); s.stage, s.pct, s.detail, s.eta = stage, pct, detail, eta
     def p(s, n): return os.path.join(s.dir, n)
+    def thumb(s, i, im):
+        im = im.copy(); im.thumbnail((640, 640)); im.convert("RGB").save(s.p(f"thumb{i}.jpg"), quality=86); s.shots[i]["thumb"] = True
+    def seed(s): return int(hashlib.md5(s.id.encode()).hexdigest()[:6], 16)
+    def bare(s, i): w, h = GEN[s.o["shape"]]; im = backdrop(w, h, s.seed() + i, s.seed()); im.save(s.p(f"img{i}.png")); s.thumb(i, im)
 
     def worker(s, args, on_line):
         """Runs voice/depth in a separate process, so a crash there cannot take the app down."""
@@ -56,84 +60,110 @@ class Job:
     # ---- steps ----
     def run(s):
         o = s.o; wait = Wait(s)
-        s.at("Writing the script", 2, "Turning your idea into scenes")
+        s.at("write", 2)
         sc = load_json(s.p("script.json"))
         if not sc: sc = script.make(o, wait); save_json(s.p("script.json"), sc)
-        s.scenes = [x["say"] for x in sc["scenes"]]
-        s.at("Recording the voice", 8, sc["title"])
+        s.board(sc); s.at("voice" if any(x["say"] for x in sc["shots"]) else "write", 8)
         tl = load_json(s.p("timeline.json"))
         if not tl: tl = s.speak(sc); save_json(s.p("script.json"), sc); save_json(s.p("timeline.json"), tl)
-        s.scenes = [x["say"] for x in sc["scenes"]]
-        s.pictures(sc, wait)
-        s.at("Putting the video together", 70)
-        out = s.render(sc, tl)
-        s.at("Finished", 100); s.status = "done"; s.result = out
-        shutil.rmtree(s.dir, ignore_errors=True)
+        s.board(sc)
+        f = film.Film(s, sc, tl, wait) if o["kind"] == "film" or o["kind"] == "pictures" and agnes.key() else None
+        if o["kind"] == "film":
+            if not agnes.key(): raise Friendly("e_connect")
+            for x in f.d["shots"]:   # "film again": give the shots that stayed pictures a new chance
+                if x["state"] == "picture": x.update(state="wait", id=None, tries=0, soft=False)
+            f.shoot(); s.stills = sum(x["state"] == "picture" for x in f.d["shots"])
+        else: s.pictures(sc, wait, f)
+        s.depth(sc, f)
+        out = s.render(sc, tl, f)
+        s.at("done", 100); s.status = "done"; s.result = out
+        if not s.stills: shutil.rmtree(s.dir, ignore_errors=True)
+
+    def board(s, sc):
+        s.title = sc["title"]
+        if len(s.shots) != len(sc["shots"]): s.shots = [{} for _ in sc["shots"]]
+        for i, (a, x) in enumerate(zip(s.shots, sc["shots"])): a.update(say=x["say"], state=a.get("state", "wait"), thumb=os.path.exists(s.p(f"thumb{i}.jpg")))
 
     def speak(s, sc):
-        o = s.o; ph = []
-        for i, x in enumerate(sc["scenes"]):
-            for t in re.findall(r"[^.!?…]+[.!?…]*[\"”’)]*", x["say"]):
+        """Records the narrator and fixes when every shot starts. Shots with no words simply play."""
+        o = s.o; own, film_ = bool(o.get("own")) or o["kind"] == "words", o["kind"] == "film"; ph = []; speed = 1.0; hi = 60 if own else min(60, o["seconds"] * 1.04)
+        for i, x in enumerate(sc["shots"]):
+            for t in re.findall(r"[^.!?…]+[.!?…]*[\"”’»)]*", x["say"]):
                 if re.search(r"\w", t): ph.append({"scene": i, "text": t.strip()})
-        target, own, speed = o["seconds"], o.get("own") or o["style"] == "words", 1.0
-        lo, hi = (15, 60) if own else (max(15, target * .9), min(60, target * 1.05))
         for attempt in range(3):
+            if not ph: break
             for k, p in enumerate(ph): p["out"] = s.p(f"v{k}.wav")
-            sid = o["sid"]
-            save_json(s.p("voicejob.json"), {"models": models_dir(), "lang": o["lang"], "sid": sid, "speed": speed, "phrases": ph})
-            s.worker(["voice.py", s.p("voicejob.json")], lambda n: s.at("Recording the voice", 8 + 8 * n // len(ph), sc["title"]))
+            save_json(s.p("voicejob.json"), {"models": models_dir(), "lang": o["lang"], "sid": o["sid"], "speed": speed, "phrases": ph})
+            s.worker(["voice.py", s.p("voicejob.json")], lambda n: s.at("voice", 8 + 8 * n // len(ph)))
             for p in ph:
                 with wave.open(p["out"]) as w: p["dur"] = w.getnframes() / w.getframerate()
-            total = s.layout(ph, 0)[1]
-            if total > hi and speed < 1.2: speed = min(1.2, speed * total / hi * 1.01); continue
-            if total < lo and speed > .92 and not own: speed = max(.92, speed * total / lo); continue
+            need = sum(s.needs(ph, len(sc["shots"]), film_))
+            if need > hi and speed < 1.2: speed = min(1.2, speed * need / hi * 1.01); continue
             break
-        while total > min(60, hi * 1.1) and not own and len(sc["scenes"]) > 3:   # still long: drop the scene before the ending
-            d = len(sc["scenes"]) - 2; sc["scenes"].pop(d); ph = [p for p in ph if p["scene"] != d]
+        need = s.needs(ph, len(sc["shots"]), film_)
+        while sum(need) > hi * 1.06 and not own and len(need) > 3:   # still long: drop a silent shot, or else the one before the ending
+            quiet = [i for i in range(1, len(need) - 1) if not sc["shots"][i]["say"]]; d = quiet[-1] if quiet else len(need) - 2
+            sc["shots"].pop(d); ph = [p for p in ph if p["scene"] != d]
             for p in ph: p["scene"] -= p["scene"] > d
-            total = s.layout(ph, 0)[1]
-        if total > 60: raise Friendly("Those words take longer than 60 seconds to say. Please shorten them a little.")
-        n = len(sc["scenes"])
-        extra = min(2.5, max(0, lo - total) / n)   # short scripts get a little more air between scenes
-        cuts, total = s.layout(ph, extra)
-        return {"phrases": ph, "cuts": cuts, "total": max(total, 15.0)}
+            need = s.needs(ph, len(sc["shots"]), film_)
+        if sum(need) > 60: raise Friendly("e_long", s=round(sum(need)), w=int(54 * script.WPS[o["lang"]]))
+        return s.layout(ph, need, [x["seconds"] for x in sc["shots"]], max(15.0, sum(need)) if own else min(60.0, max(o["seconds"], sum(need))), 11.9 if film_ else 99)
 
     @staticmethod
-    def layout(ph, extra):
-        t, cuts, cur = .25 + extra * .3, [0.0], 0
-        for p in ph:
-            if p["scene"] != cur: t += .12 + extra; cuts.append(t - .12 - extra * .3); cur = p["scene"]
-            p["start"] = t; t += p["dur"] + .13
-        return cuts, t + .9 + extra * .7
+    def needs(ph, n, film_):
+        """Shortest time each shot can have."""
+        r = [2.6 if film_ else 2.2] * n
+        for i in range(n):
+            v = sum(p["dur"] + .13 for p in ph if p["scene"] == i)
+            if v: r[i] = max(r[i], v + (.45 if film_ else .25))
+        return r
 
-    def pictures(s, sc, wait):
-        o = s.o; n = len(sc["scenes"]); w, h = GEN[o["shape"]]; seed = int(hashlib.md5(s.id.encode()).hexdigest()[:6], 16)
-        fast = bool(net.key())
-        for i, x in enumerate(sc["scenes"]):
-            f = s.p(f"img{i}.png")
-            if os.path.exists(f): continue
-            left = n - i
-            s.at("Making the pictures", 17 + 45 * i // n, f"Picture {i+1} of {n}", None if o["style"] == "words" else left * (6 if fast else net.GAP + 6) + 60)
-            if o["style"] == "words": im = backdrop(w, h, seed + i, seed)
-            else:
-                plain = f"{script.style_text(o) or 'beautiful illustration'}, scenic background about {sc['title']}. No text."
-                im = net.picture(script.picture_prompt(x, sc["look"], o), plain, w, h, seed + i * 17, wait)
-            im.save(f + ".tmp", "PNG"); os.replace(f + ".tmp", f)
-        if o["style"] == "words": return
-        todo = [i for i in range(n) if not os.path.exists(s.p(f"dep{i}.png"))]
-        if todo:
-            s.at("Adding camera movement", 63)
-            a = ["depth.py", os.path.join(models_dir(), "depth.onnx")]
-            for i in todo: a += [s.p(f"img{i}.png"), s.p(f"dep{i}.png")]
-            try: s.worker(a, lambda k: s.at("Adding camera movement", 63 + 7 * k // len(todo)))
-            except RuntimeError: logging.exception("depth failed; using flat camera moves")   # still a good video
+    @staticmethod
+    def layout(ph, need, wish, total, most):
+        """Shares the time out between the shots, close to what the script asked for."""
+        d = [min(most, x) for x in need]; k = total / max(1, sum(wish))
+        for _ in range(12):
+            left = total - sum(d); room = [max(0, min(most, 99) - x) for x in d]
+            if left < .01 or not any(room): break
+            w = [max(.15, q * k - x) if r else 0 for q, x, r in zip(wish, d, room)]; t = sum(w)
+            d = [x + min(r, left * q / t) for x, q, r in zip(d, w, room)]
+        cuts, t = [], 0.0
+        for i, x in enumerate(d):
+            cuts.append(round(t * FPS) / FPS); mine = [p for p in ph if p["scene"] == i]; talk = sum(p["dur"] + .13 for p in mine); free = max(0, x - talk)
+            at = t + min(.9, max(.18, free * .35)); gap = min(.5, free * .4 / len(mine)) if mine else 0
+            for p in mine: p["start"] = at; at += p["dur"] + .13 + gap * (p is not mine[-1])
+            t += x
+        return {"phrases": ph, "cuts": cuts, "total": round(t * FPS) / FPS}
+
+    def pictures(s, sc, wait, f):
+        o = s.o; n = len(sc["shots"]); w, h = GEN[o["shape"]]; seed = s.seed(); each = 14 if f else 8 if net.key() else net.GAP + 6
+        if f: f.reference()
+        for i, x in enumerate(sc["shots"]):
+            if not os.path.exists(s.p(f"img{i}.png")):
+                s.at("pics", 17 + 45 * i // n, ("pics_n", {"i": i + 1, "n": n}), None if o["kind"] == "words" else (n - i) * each + 60)
+                if o["kind"] == "words": s.bare(i)
+                elif f: f.still(i) or s.bare(i)
+                else:
+                    im = net.picture(script.still_prompt(sc, x, o), script.plain_prompt(sc, o), w, h, seed + i * 17, wait)
+                    im.save(s.p("img.tmp"), "PNG"); os.replace(s.p("img.tmp"), s.p(f"img{i}.png")); s.thumb(i, im)
+            s.shots[i].update(state="ready", thumb=True)
+
+    def depth(s, sc, f):
+        if s.o["kind"] == "words": return
+        todo = [i for i in range(len(sc["shots"])) if os.path.exists(s.p(f"img{i}.png")) and not os.path.exists(s.p(f"dep{i}.png")) and not (s.o["kind"] == "film" and f.d["shots"][i]["state"] == "ready")]
+        if not todo: return
+        s.at("depth", 70); a = ["depth.py", os.path.join(models_dir(), "depth.onnx")]
+        for i in todo: a += [s.p(f"img{i}.png"), s.p(f"dep{i}.png")]
+        try: s.worker(a, lambda k: s.at("depth", 70 + 4 * k // len(todo)))
+        except RuntimeError: logging.exception("depth failed; using flat camera moves")   # still a good video
 
     # ---- the film itself ----
-    def render(s, sc, tl):
-        o = s.o; W, H = SHAPES[o["shape"]]; total = tl["total"]; frames = int(total * FPS); lib = _lib()
-        s.at("Mixing voice and music", 70); audio(tl, o, s.p("audio.wav"), int(hashlib.md5(s.id.encode()).hexdigest()[:6], 16))
-        caps = Captions(tl["phrases"], W, H, big=o["style"] == "words") if o.get("captions", True) or o["style"] == "words" else None
-        cuts = tl["cuts"] + [total + 1]; X = .4; r = random.Random(s.id); moves = []
+    def render(s, sc, tl, f):
+        o = s.o; W, H = SHAPES[o["shape"]]; total = tl["total"]; frames = round(total * FPS); lib = _lib(); moving = o["kind"] == "film"; ends = tl["cuts"][1:] + [total]
+        filmed = {i for i, x in enumerate(f.d["shots"]) if x["state"] == "ready"} if moving else set()
+        s.at("mix", 74); audio(tl, o, s.p("audio.wav"), s.seed(), [(tl["cuts"][i], ends[i], film.sound(f.clip(i), music.SR, s.p("snd.raw"))) for i in sorted(filmed) if f.d["shots"][i].get("sound")])
+        caps = Captions(tl["phrases"], W, H, big=o["kind"] == "words") if tl["phrases"] and (o.get("captions", True) or o["kind"] == "words") else None
+        cuts = tl["cuts"] + [total + 1]; X = 0 if moving else .4; r = random.Random(s.id); moves = []   # filmed shots meet in clean cuts, pictures melt into each other
         for i in range(len(tl["cuts"])):
             moves.append(r.choice([m for m in range(len(MOVES)) if not moves or m != moves[-1]]))
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", sc["title"]).strip(" .")[:60] or "Video"
@@ -143,9 +173,9 @@ class Job:
         cmd = [ffmpeg(), "-y", "-hide_banner", "-loglevel", "warning", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", s.p("audio.wav"),
                "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "12M", "-bufsize", "20M",
                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "160k",
-               "-movflags", "+faststart", "-shortest", tmp]
+               "-metadata", "comment=Made with AI", "-movflags", "+faststart", "-shortest", tmp]
         s.proc = pr = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=log, stderr=log, **popen_flags())
-        bands = max(1, min(8, os.cpu_count() or 2)); pool = cf.ThreadPoolExecutor(bands); cache = {}
+        bands = max(1, min(8, os.cpu_count() or 2)); pool = cf.ThreadPoolExecutor(bands); cache = {}; reel = [None, None]
         def shot(i):
             if i not in cache:
                 for q in [q for q in cache if q < i - 1]: del cache[q]
@@ -155,29 +185,35 @@ class Job:
                 cache[i] = np.ascontiguousarray(np.asarray(im)), np.ascontiguousarray(np.asarray(d))
             return cache[i]
         def draw(i, t, buf):
+            if i in filmed:
+                if reel[0] != i:
+                    if reel[1]: reel[1].close()
+                    reel[:] = i, film.Reader(f.clip(i), W, H, FPS, f.d["shots"][i], ends[i] - cuts[i])
+                return reel[1].next(buf)
             im, d = shot(i); a = max(0, cuts[i] - X / 2); b = min(cuts[i + 1] + X / 2, total); p = (t - a) / max(.1, b - a)
             c = [ctypes.c_float(v) for v in MOVES[moves[i]](p, flat=d.shape == (64, 64))]
             args = (im.ctypes.data, im.shape[1], im.shape[0], d.ctypes.data, d.shape[1], d.shape[0], buf.ctypes.data, W, H)
             list(pool.map(lambda q: lib.warp(*args, H * q // bands, H * (q + 1) // bands, *c), range(bands)))
         A, B = np.empty((H, W, 3), np.uint8), np.empty((H, W, 3), np.uint8); t0 = time.time()
         try:
-            for f in range(frames):
-                t = f / FPS
-                i = max(k for k in range(len(cuts) - 1) if cuts[k] <= t + X / 2)
-                if i and t < cuts[i] + X / 2:      # cross-fade around each cut
+            for fr in range(frames):
+                t = fr / FPS
+                i = max(k for k in range(len(cuts) - 1) if cuts[k] <= t + X / 2 + 1e-6)
+                if X and i and t < cuts[i] + X / 2:      # cross-fade around each cut
                     m = (t - cuts[i] + X / 2) / X; m = m * m * (3 - 2 * m)
                     draw(i - 1, t, A); draw(i, t, B); lib.mix(A.ctypes.data, B.ctypes.data, A.size, int(m * 256))
                 else: draw(i, t, A)
                 if caps: caps.draw(lib, A, t)
                 pr.stdin.write(A.data)
-                if f % 15 == 0:
-                    e = (time.time() - t0) / (f + 1) * (frames - f); s.at("Putting the video together", 71 + 28 * f // frames, "", e if f > 30 else None)
+                if fr % 15 == 0:
+                    e = (time.time() - t0) / (fr + 1) * (frames - fr); s.at("edit", 75 + 24 * fr // frames, None, e if fr > 30 else None)
             pr.stdin.close()
             if pr.wait() != 0: raise OSError("ffmpeg failed")
         except OSError as e:
             s.check(); log.close(); raise RuntimeError(f"video writer: {e} " + open(s.p("ffmpeg.log"), errors="replace").read()[-1500:])
         finally:
             pool.shutdown()
+            if reel[1]: reel[1].close()
             if pr.poll() is None: pr.kill(); pr.wait()
             s.proc = None; log.close()
         shutil.move(tmp, out)
@@ -272,17 +308,20 @@ class Captions:
                 p = min(1, (t - a) / .1); lib.blend(buf.ctypes.data, s.W, s.H, im.ctypes.data, im.shape[1], im.shape[0], (s.W - im.shape[1]) // 2, s.y - im.shape[0] // 2 + int((1 - p) * s.size * .25), int(110 + 146 * p))
                 return
 
-def audio(tl, o, out, seed):
+def audio(tl, o, out, seed, scenes=()):
     sr = music.SR; n = int(tl["total"] * sr); v = np.zeros(n, np.float32); on = np.zeros(n, np.float32)
     for p in tl["phrases"]:
         with wave.open(p["out"]) as w: x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768; r = w.getframerate()
         m = int(len(x) * sr / r); y = np.fft.irfft(np.fft.rfft(x), m).astype(np.float32) * (m / len(x)) if m % 2 == 0 else np.interp(np.arange(m) * r / sr, np.arange(len(x)), x).astype(np.float32)
         i = int(p["start"] * sr); y = y[:max(0, n - i)]; v[i:i + len(y)] += y; on[i:i + len(y)] = 1
     v *= .8 / max(1e-3, np.abs(v).max()); mix = np.repeat(v[:, None], 2, 1)
-    if o.get("music", "calm") != "none":
-        q = sr // 100; e = on[::q]; g = np.empty(len(e)); c = 0.
-        for i, z in enumerate(np.maximum(e, np.r_[e[12:], np.zeros(min(12, len(e)))][:len(e)])): c += (z - c) * (.12 if z > c else .035); g[i] = c   # music dips under the voice
-        duck = np.interp(np.arange(n), np.arange(len(g)) * q, 1 - .62 * g)[:, None]
-        mix = mix + music.make(o["music"], tl["total"], seed) * duck * .42
+    q = sr // 100; e = on[::q]; g = np.empty(len(e)); c = 0.
+    for i, z in enumerate(np.maximum(e, np.r_[e[12:], np.zeros(min(12, len(e)))][:len(e)])): c += (z - c) * (.12 if z > c else .035); g[i] = c   # music dips under the voice
+    duck = np.interp(np.arange(n), np.arange(len(g)) * q, 1 - .62 * g)[:, None]
+    if o.get("music", "calm") != "none": mix = mix + music.make(o["music"], tl["total"], seed) * duck * .42
+    for a, b, x in scenes:   # the filmed scenes' own sound: wind, waves, footsteps
+        if x is None: continue
+        i = int(a * sr); x = x[:max(0, min(int((b - a) * sr), n - i))]; e = np.minimum(1, np.minimum(np.arange(len(x)), np.arange(len(x))[::-1]) / (.04 * sr))[:, None]
+        mix[i:i + len(x)] += x * e * duck[i:i + len(x)] * .9
     mix /= max(1, np.abs(mix).max() / .95)
     with wave.open(out, "wb") as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr); w.writeframes((mix * 32767).astype("<i2").tobytes())

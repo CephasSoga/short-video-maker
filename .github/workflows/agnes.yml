@@ -1,0 +1,16 @@
+name: Film with the real service
+on:
+  push: { branches: [agnes-check] }
+permissions: { contents: write }
+jobs:
+  film:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          pip install -q numpy pillow imageio-ffmpeg certifi
+          export SVM_FFMPEG=$(python3 -c "import imageio_ffmpeg as i;print(i.get_ffmpeg_exe())") SVM_DATA=$PWD/d SVM_VIDEOS=$PWD/v OUT=$PWD/out PYTHONUNBUFFERED=1; mkdir -p d v
+          set +e; timeout 45m python3 tests/agnes_live.py > run.txt 2>&1; c=$?; cp run.txt out/; tail -c 6000 run.txt
+          rm -f out/*.tmp; gh release create "film-check-$GITHUB_RUN_NUMBER" out/* --draft --title "Filming check" --notes "Test files, not a download for users."; exit $c
+        env: { SVM_AGNES_KEY: "${{ secrets.AGNES_API_KEY }}", GH_TOKEN: "${{ github.token }}", SECS: "15" }
