@@ -6,7 +6,7 @@ A Windows app that turns a typed idea into a 15 to 60 second video with real mov
 
 Windows may say "Windows protected your PC", because the app has no paid signing certificate. Choose **More info**, then **Run anyway**.
 
-Filmed scenes come from [Agnes AI](https://platform.agnes-ai.com), which needs a free account of your own. The app walks you through it once. The app never spends money: if Agnes ends its free offer, filming stops and nothing is charged. "Animated pictures" and "Words on screen" need no account.
+Filmed scenes come from [Agnes AI](https://platform.agnes-ai.com), which needs a free account of your own. The app walks you through it once. Free filming waits in Agnes's shared queue, from minutes to several hours. A paid "Fast" switch, off by default, uses the credit on your own Agnes account, at about $0.75 for 30 seconds. "Animated pictures" and "Words on screen" need no account.
 
 ---
 

@@ -56,13 +56,14 @@ class H(http.server.BaseHTTPRequestHandler):
             k=f"i{len(FILES)}.jpg";FILES[k]=picture(w,h,n['s']);print('still',d['prompt'][:230],d['extra_body'].get('image'),flush=True);return s.o(200,{"data":[{"url":ME+'/f/'+k}]})
         if s.path=='/v1/videos':
             n['v']+=1
-            if n['v']%5==2 or MODE['m']=='full':return s.o(503,{"error":{"code":"video_queue_full","message":"queue is full"}})
+            if d['model']=='agnes-video-2.5' and MODE['m']=='poor':return s.o(403,{"code":"insufficient_user_quota","message":"remaining 0.00"})
+            if n['v']%5==2 or MODE['m']=='full' and d['model']!='agnes-video-2.5':return s.o(503,{"error":{"code":"video_queue_full","message":"queue is full"}})
             if time.time()-last['v']<GAP:return s.o(429,{"error":{"message":"rate limit"}})
             if 'FORBIDDEN' in d['prompt']:return s.o(400,{"error":{"code":"content_policy_violation"}})
-            assert d['model']=='agnes-video-2.5-flash' and 4<=int(d['seconds'])<=12 and (d['mode']=='keyframe')==('first_frame' in d),d
+            assert d['model'] in('agnes-video-2.5-flash','agnes-video-2.5') and 4<=int(d['seconds'])<=12 and (d['mode']=='keyframe')==('first_frame' in d),d
             if ('first_frame' in d)==('aspect_ratio' in d):return s.o(400,{"code":"invalid_request","message":"keyframe mode cannot set aspect_ratio"})
             last['v']=time.time();sz=Image.open(io.BytesIO(FILES[d['first_frame'].split('/f/')[1]])).size if d.get('first_frame') else {'9:16':(9,16),'16:9':(16,9),'1:1':(1,1)}[d['aspect_ratio']];w,h=(720,1280) if sz[1]>sz[0] else (1280,704) if sz[0]>sz[1] else (720,720);st=FILES[d['first_frame'].split('/f/')[1]] if d.get('first_frame') else picture(w,h,99)
-            k=f"clip{n['v']}";CLIPS[k]={'t':time.time(),'bad':'STUBBORN' in d['prompt'] or MODE['m']=='nofilm','a':(st,w,h,int(d['seconds']),h>w and n['v']%3==0,n['v']%2==0)};print('film',d['mode'],d['seconds'],d['prompt'][:300],flush=True);return s.o(200,{"video_id":k,"status":"queued"})
+            k=f"clip{n['v']}";CLIPS[k]={'t':time.time(),'bad':'STUBBORN' in d['prompt'] or MODE['m']=='nofilm','a':(st,w,h,int(d['seconds']),h>w and n['v']%3==0,n['v']%2==0)};print('film',d['model'],d['mode'],d['seconds'],d['prompt'][:300],flush=True);return s.o(200,{"video_id":k,"status":"queued"})
         n['t']+=1;m=d['messages'];u=m[-1]['content'];first=m[1]['content'] if len(m)>1 else ''
         if len(m)==1:return s.o(200,{"choices":[{"message":{"content":"OK"}}]})
         shot=lambda i,say:{"seconds":5,"show":f"Joseph at the lighthouse, scene {i}","move":"FORBIDDEN dance" if i==1 else "He raises the lamp while waves roll","camera":"slow push in","say":say}

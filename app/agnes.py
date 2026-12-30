@@ -1,5 +1,5 @@
 """Agnes AI: script, still frames and real moving clips, with the user's own free key.
-The app never adds credit or picks a paid model: if the free offer ends, requests are refused and the app says so."""
+The paid model is used only for a video whose owner chose fast filming; otherwise, if the free offer ends, requests are refused and the app says so."""
 import base64, json, logging, os, urllib.parse
 from common import Friendly, load_json
 import i18n, net
@@ -7,6 +7,7 @@ from net import Http, fetch
 
 BASE = os.environ.get("SVM_AGNES_URL", "https://apihub.agnes-ai.com")
 CHAT, IMAGE, VIDEO = "agnes-3.0-flash", "agnes-image-2.5-flash", "agnes-video-2.5-flash"
+PAID, PRICE = "agnes-video-2.5", .025   # dollars per second, https://wiki.agnes-ai.com/en/docs/pricing
 RATIO = {"tall": "9:16", "square": "1:1", "wide": "16:9"}
 
 class Refused(Exception):
@@ -66,16 +67,16 @@ def image(prompt, ratio, wait, refs=()):
     if d.get("url"): return patient(lambda: fetch(d["url"], timeout=120)[0], wait), d["url"]
     return base64.b64decode(d["b64_json"]), None
 
-def film(prompt, seconds, ratio, first_frame=None):
+def film(prompt, seconds, ratio, first_frame=None, model=VIDEO):
     """Orders one clip; returns its id. One call, no waiting: the caller keeps the pace."""
-    body = {"model": VIDEO, "prompt": prompt[:3500], "mode": "keyframe" if first_frame else "text", "seconds": str(seconds), "size": "720P"}
+    body = {"model": model, "prompt": prompt[:3500], "mode": "keyframe" if first_frame else "text", "seconds": str(seconds), "size": "720P"}
     body.update({"first_frame": first_frame} if first_frame else {"aspect_ratio": ratio})   # a clip made from a picture takes the picture's shape
     r = call("/v1/videos", body); r = r.get("data") if isinstance(r.get("data"), dict) else r
     return r.get("video_id") or r.get("task_id") or r["id"]
 
-def clip(vid):
+def clip(vid, model=VIDEO):
     """(status, address): status is waiting, ready or failed."""
-    r = call(f"/agnesapi?video_id={urllib.parse.quote(vid, safe='')}&model_name={VIDEO}", timeout=60)
+    r = call(f"/agnesapi?video_id={urllib.parse.quote(vid, safe='')}&model_name={model}", timeout=60)
     r = r.get("data") if isinstance(r.get("data"), dict) else r
     st = str(r.get("status", "")).lower(); meta = r.get("metadata") if isinstance(r.get("metadata"), dict) else {}
     url = r.get("url") or r.get("video_url") or meta.get("url")

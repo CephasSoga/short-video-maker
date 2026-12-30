@@ -44,6 +44,11 @@ if part('full'):
     mode('full');api('/api/make',O);e=time.time()+60
     while not api('/api/state')['job']['full'] and time.time()<e:time.sleep(.3)
     ok('queue full is shown',api('/api/state')['job']['full']);api('/api/finish',{});j=wait();ok('finish with pictures',j['status']=='done' and j['note'],j['note']);mode('ok')
+if part('fast'):
+    mode('full');api('/api/make',O);e=time.time()+60
+    while not api('/api/state')['job']['full'] and time.time()<e:time.sleep(.3)
+    s=api('/api/state')['job'];ok('price is known',0<s['cost']<1 and not s['fast'],s['cost']);api('/api/pace',{'fast':True});j=wait();ok('fast filming passes a full queue',j['status']=='done' and not j['note'] and j['fast'])
+    mode('poor');j=film(fast=True);ok('no credit',j['code']=='e_balance',j['error']);api('/api/retry',{'fast':False});j=wait();ok('carry on for free',j['status']=='done' and not j['fast'],j['error']);mode('ok')
 if part('cancel'):
     api('/api/make',{**O,"seconds":60});time.sleep(4);api('/api/cancel',{});ok('cancel',api('/api/state')['job']['status']=='cancelled');j=film(kind='words',talk='own');ok('words, right after',j['status']=='done',media(j['result'])[0]);ok('nothing left behind',not os.listdir(os.environ['D']+'/jobs'),os.listdir(os.environ['D']+'/jobs'))
     j=film(kind='pictures',talk='light',shape='wide');ok('pictures with an account',j['status']=='done',j['error'])

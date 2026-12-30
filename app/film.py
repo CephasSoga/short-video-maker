@@ -69,8 +69,8 @@ class Film:
         x, sh = s.sc["shots"][i], s.d["shots"][i]; use = sh["still"] if sh["tries"] < 2 else None
         if sh["tries"] < 2 and not use: sh["tries"] = 2
         a, b = s.tl["cuts"][i], (s.tl["cuts"] + [s.tl["total"]])[i + 1]; secs = max(4, min(12, int(np.ceil(b - a - .05))))
-        sh["id"] = agnes.film(script.clip_prompt(s.sc, {**x, "move": ""} if sh["soft"] else x, s.o, use), secs, s.ratio, use)
-        sh["sent"] = time.time(); s.set(i, "film"); logging.info("shot %d ordered, %d s, try %d", i, secs, sh["tries"])
+        sh["id"] = agnes.film(script.clip_prompt(s.sc, {**x, "move": ""} if sh["soft"] else x, s.o, use), secs, s.ratio, use, m := agnes.PAID if s.o.get("fast") else agnes.VIDEO)
+        sh["model"] = m; sh["sent"] = time.time(); s.set(i, "film"); logging.info("shot %d ordered, %d s, try %d", i, secs, sh["tries"])
 
     def again(s, i, refused=False):
         sh = s.d["shots"][i]; sh["id"] = None
@@ -92,7 +92,7 @@ class Film:
         os.replace(tmp, s.clip(i)); sh.update(info); s.set(i, "ready"); logging.info("shot %d filmed: %s", i, info)
 
     def shoot(s):
-        n = len(s.d["shots"]); s.reference(); moved = time.time(); polled = {}; offline = 0; full = False
+        n = len(s.d["shots"]); s.reference(); moved = time.time(); polled = {}; offline = 0; full = False; was = s.o.get("fast")
         for i, x in enumerate(s.d["shots"]):   # continuing an earlier try
             if x["state"] == "ready" and not os.path.exists(s.clip(i)): x["state"] = "wait"; x["id"] = None
             if x["still"] and time.time() - x["at"] > 3000: x["still"] = None   # web addresses of pictures do not last
@@ -112,13 +112,15 @@ class Film:
             try:
                 can = [i for i in unsent if s.d["shots"][i]["still"] or s.d["shots"][i]["nostill"] or s.d["shots"][i]["tries"] >= 2]
                 draw = [i for i in unsent if i not in can]
+                if s.o.get("fast") != was: was = s.o.get("fast"); pace["next"] = 0; full = False
                 if can and now >= pace["next"]:
                     i = can[0]
-                    try: s.order(i); pace["next"] = time.time() + pace["gap"]; moved = time.time(); full = False; offline = 0
+                    try: s.order(i); pace["next"] = time.time() + (min(5, pace["gap"]) if was else pace["gap"]); moved = time.time(); full = False; offline = 0
                     except Http as e:
                         if not full: logging.warning("order: %s", e)
                         try: w = agnes.sort_out(e)
                         except agnes.Refused: s.again(i, True); continue
+                        except Friendly as f: raise Friendly("e_balance") if f.key == "e_credit" and s.o.get("fast") else f
                         if e.code == 429: pace["gap"] = GAP[1]; w = max(w, min(pace["gap"], 62))
                         elif e.code == 0: offline += 1
                         else: full = "queue" in e.body.lower() or full; w = KNOCK if "queue" in e.body.lower() else min(w, 20)
@@ -131,7 +133,7 @@ class Film:
                     x = s.d["shots"][i]
                     if not x["id"] or time.time() - polled.get(i, x["sent"]) < POLL: continue
                     polled[i] = time.time(); s.j.check()
-                    try: st, url = agnes.clip(x["id"]); offline = 0
+                    try: st, url = agnes.clip(x["id"], x.get("model") or agnes.VIDEO); offline = 0
                     except Http as e:
                         if e.code == 404 and time.time() - x["sent"] > 900: s.again(i); continue   # new clips can stay invisible for minutes
                         if e.code != 404: agnes.sort_out(e)

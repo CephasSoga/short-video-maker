@@ -63,9 +63,9 @@ def options(d):
     if kind == "film" and not agnes.key(): raise Friendly("e_connect")
     return {"prompt": text, "kind": kind, "style": d.get("style") if d.get("style") in script.STYLES else "auto", "custom_style": str(d.get("custom_style", ""))[:300], "own": own, "talk": talk,
             "seconds": int(d["seconds"]) if d.get("seconds") in (15, 30, 45, 60) else 30, "lang": lang, "sid": vs[v][1],
-            "shape": d.get("shape") if d.get("shape") in make.SHAPES else "tall", "music": d.get("music") if d.get("music") in music.MOODS else "calm", "captions": bool(d.get("captions", True))}
+            "shape": d.get("shape") if d.get("shape") in make.SHAPES else "tall", "music": d.get("music") if d.get("music") in music.MOODS else "calm", "captions": bool(d.get("captions", True)), "fast": kind == "film" and d.get("fast") is True}
 
-def start(opts=None):
+def start(opts=None, fast=None):
     global job
     import make
     with lock:
@@ -73,6 +73,7 @@ def start(opts=None):
         if opts is None:   # continue after a problem, or film again the scenes that stayed pictures
             if not job or not (job.status == "failed" or job.status == "done" and job.stills): raise Friendly("e_nothing")
             jid, opts, d = job.id, job.o, job.dir
+            if fast is not None: opts["fast"] = fast
         else:
             shutil.rmtree(JOBS, ignore_errors=True); jid = secrets.token_hex(6); d = os.path.join(JOBS, jid)
         os.makedirs(d, exist_ok=True); save_json(os.path.join(d, "job.json"), opts); job = make.Job(jid, opts, d); threading.Thread(target=work, args=(job,), daemon=True).start()
@@ -96,7 +97,7 @@ def state():
     if j:
         note = tr("n_still1") if j.stills == 1 else tr("n_still", n=j.stills) if j.stills else ""
         r["job"] = {"id": j.id, "status": "cancelled" if j.cancelled else j.status, "stage": tr(j.stage), "step": j.stage, "pct": j.pct, "detail": say(j.detail), "eta": j.eta, "error": say(j.error), "code": j.error and j.error[0],
-                    "result": j.result, "title": j.title, "note": note, "shape": j.o["shape"], "kind": j.o["kind"], "full": j.full and not j.finish, "shots": [dict(x) for x in j.shots]}
+                    "result": j.result, "title": j.title, "note": note, "shape": j.o["shape"], "kind": j.o["kind"], "full": j.full and not j.finish, "fast": bool(j.o.get("fast")), "cost": round(sum(1 for x in j.shots if x.get("state") in ("wait", "still")) * agnes.PRICE * (j.o["seconds"] / max(1, len(j.shots)) + 1), 2), "shots": [dict(x) for x in j.shots]}
     return r
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -119,8 +120,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if not s.ok(): return
         try:
             if s.u == "/":
-                import i18n, music, script, voice
-                boot = {"styles": list(script.STYLES), "langs": list(script.LANGS), "wps": script.WPS, "voices": {k: [x[0] for x in v] for k, v in voice.VOICES.items()}, "moods": music.MOODS, "version": VERSION, "token": TOKEN, "lang": i18n.lang(), "clips": [k for k in script.STYLES if os.path.exists(os.path.join(HERE, "ui", f"look_{k}.mp4"))]}
+                import agnes, i18n, music, script, voice
+                boot = {"styles": list(script.STYLES), "langs": list(script.LANGS), "wps": script.WPS, "voices": {k: [x[0] for x in v] for k, v in voice.VOICES.items()}, "moods": music.MOODS, "version": VERSION, "token": TOKEN, "lang": i18n.lang(), "price": agnes.PRICE, "clips": [k for k in script.STYLES if os.path.exists(os.path.join(HERE, "ui", f"look_{k}.mp4"))]}
                 ui = lambda n: open(os.path.join(HERE, "ui", n), encoding="utf-8").read()
                 h = ui("index.html").replace("/*TEXT*/", ui("text.js")).replace("/*BOOT*/", json.dumps(boot, ensure_ascii=False).replace("<", "\\u003c"))
                 return s.out(200, h.replace("?t=TOKEN", "?t=" + TOKEN).encode(), "text/html; charset=utf-8")
@@ -165,7 +166,9 @@ class H(http.server.BaseHTTPRequestHandler):
             d = json.loads(d or b"{}") if s.u != "/api/bye" else {}
             if s.u == "/api/bye": globals()["seen"] = time.time() - 225; globals()["polled"] = 0; return s.out(200, {})   # window closed: leave in 15 s unless it comes back
             if s.u == "/api/make": start(options(d))
-            elif s.u == "/api/retry": start()
+            elif s.u == "/api/retry": start(None, d["fast"] if isinstance(d.get("fast"), bool) else None)
+            elif s.u == "/api/pace":   # change between free and fast filming while a video is waiting
+                if job and job.o["kind"] == "film": job.o["fast"] = d.get("fast") is True; save_json(job.p("job.json"), job.o)
             elif s.u == "/api/cancel":
                 if job: job.stop()
             elif s.u == "/api/finish":
