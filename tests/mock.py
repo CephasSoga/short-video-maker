@@ -60,7 +60,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if time.time()-last['v']<GAP:return s.o(429,{"error":{"message":"rate limit"}})
             if 'FORBIDDEN' in d['prompt']:return s.o(400,{"error":{"code":"content_policy_violation"}})
             assert d['model']=='agnes-video-2.5-flash' and 4<=int(d['seconds'])<=12 and (d['mode']=='keyframe')==('first_frame' in d),d
-            last['v']=time.time();w,h={'9:16':(720,1280),'16:9':(1280,704),'1:1':(720,720)}[d['aspect_ratio']];st=FILES[d['first_frame'].split('/f/')[1]] if d.get('first_frame') else picture(w,h,99)
+            if ('first_frame' in d)==('aspect_ratio' in d):return s.o(400,{"code":"invalid_request","message":"keyframe mode cannot set aspect_ratio"})
+            last['v']=time.time();sz=Image.open(io.BytesIO(FILES[d['first_frame'].split('/f/')[1]])).size if d.get('first_frame') else {'9:16':(9,16),'16:9':(16,9),'1:1':(1,1)}[d['aspect_ratio']];w,h=(720,1280) if sz[1]>sz[0] else (1280,704) if sz[0]>sz[1] else (720,720);st=FILES[d['first_frame'].split('/f/')[1]] if d.get('first_frame') else picture(w,h,99)
             k=f"clip{n['v']}";CLIPS[k]={'t':time.time(),'bad':'STUBBORN' in d['prompt'] or MODE['m']=='nofilm','a':(st,w,h,int(d['seconds']),h>w and n['v']%3==0,n['v']%2==0)};print('film',d['mode'],d['seconds'],d['prompt'][:300],flush=True);return s.o(200,{"video_id":k,"status":"queued"})
         n['t']+=1;m=d['messages'];u=m[-1]['content'];first=m[1]['content'] if len(m)>1 else ''
         if len(m)==1:return s.o(200,{"choices":[{"message":{"content":"OK"}}]})

@@ -68,8 +68,8 @@ def image(prompt, ratio, wait, refs=()):
 
 def film(prompt, seconds, ratio, first_frame=None):
     """Orders one clip; returns its id. One call, no waiting: the caller keeps the pace."""
-    body = {"model": VIDEO, "prompt": prompt[:3500], "mode": "keyframe" if first_frame else "text", "seconds": str(seconds), "size": "720P", "aspect_ratio": ratio}
-    if first_frame: body["first_frame"] = first_frame
+    body = {"model": VIDEO, "prompt": prompt[:3500], "mode": "keyframe" if first_frame else "text", "seconds": str(seconds), "size": "720P"}
+    body.update({"first_frame": first_frame} if first_frame else {"aspect_ratio": ratio})   # a clip made from a picture takes the picture's shape
     r = call("/v1/videos", body); r = r.get("data") if isinstance(r.get("data"), dict) else r
     return r.get("video_id") or r.get("task_id") or r["id"]
 
