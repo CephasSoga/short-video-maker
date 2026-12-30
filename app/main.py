@@ -5,7 +5,7 @@ from i18n import tr
 from common import APP, HERE, WIN, Cancelled, Friendly, data_dir, load_json, save_json, videos_dir
 LOG = os.path.join(data_dir(), "log.txt")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=[logging.handlers.RotatingFileHandler(LOG, maxBytes=500_000, backupCount=1, encoding="utf-8")])
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 TOKEN = secrets.token_urlsafe(18)
 SETTINGS = os.path.join(data_dir(), "settings.json"); INSTANCE = os.path.join(data_dir(), "running.json"); JOBS = os.path.join(data_dir(), "jobs")
 job = None; lock = threading.Lock(); seen = polled = time.time(); PAGE = [""]
@@ -124,10 +124,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 ui = lambda n: open(os.path.join(HERE, "ui", n), encoding="utf-8").read()
                 h = ui("index.html").replace("/*TEXT*/", ui("text.js")).replace("/*BOOT*/", json.dumps(boot, ensure_ascii=False).replace("<", "\\u003c"))
                 return s.out(200, h.replace("?t=TOKEN", "?t=" + TOKEN).encode(), "text/html; charset=utf-8")
-            if s.u.startswith("/ui/") and re.fullmatch(r"[a-z0-9_]+\.(jpg|ttf|mp4)", s.u[4:]):
-                p = os.path.join(HERE, "fonts" if s.u.endswith("ttf") else "ui", s.u[4:])
+            if s.u.startswith("/ui/") and re.fullmatch(r"[A-Za-z0-9_-]+\.(jpg|ttf|woff2|mp4)", s.u[4:]):
+                p = os.path.join(HERE, "fonts" if s.u.endswith(("ttf", "woff2")) else "ui", s.u[4:])
                 if s.u.endswith("mp4"): return s.video(p)
-                return s.out(200, open(p, "rb").read(), "image/jpeg" if s.u.endswith("jpg") else "font/ttf", [("Cache-Control", "max-age=86400")])
+                return s.out(200, open(p, "rb").read(), "image/jpeg" if s.u.endswith("jpg") else "font/ttf" if s.u.endswith("ttf") else "font/woff2", [("Cache-Control", "max-age=86400")])
             m = re.fullmatch(r"/shot/([0-9a-f]+)/(\d+)\.(jpg|mp4)", s.u)
             if m:   # scenes of the video being made
                 if not job or job.id != m[1]: raise Friendly("e_gone")
@@ -209,7 +209,7 @@ def open_window(url):
             for r in roots:
                 p = os.path.join(r, rel)
                 if r and os.path.exists(p):
-                    try: subprocess.Popen([p, "--app=" + url, "--user-data-dir=" + os.path.join(data_dir(), "window"), "--window-size=1280,880", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-mode"]); return
+                    try: subprocess.Popen([p, "--app=" + url, "--user-data-dir=" + os.path.join(data_dir(), "window"), "--window-size=1320,880", "--force-dark-mode", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-mode"]); return
                     except OSError: logging.exception("window")
     webbrowser.open(url)
 

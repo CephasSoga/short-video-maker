@@ -12,10 +12,10 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\ShortVideoMaker"
 SetCompressor /SOLID lzma
 BrandingText " "
-VIProductVersion "2.0.0.0"
+VIProductVersion "2.1.0.0"
 VIAddVersionKey ProductName "${APP}"
 VIAddVersionKey FileDescription "${APP} Setup"
-VIAddVersionKey FileVersion "2.0.0"
+VIAddVersionKey FileVersion "2.1.0"
 VIAddVersionKey LegalCopyright "See THIRD-PARTY.txt"
 !define MUI_ICON "app/icon.ico"
 !define MUI_UNICON "app/icon.ico"
@@ -105,7 +105,7 @@ Section
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\python\pythonw.exe" '-I -X utf8 "$INSTDIR\app\main.py"' "$INSTDIR\app\icon.ico"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${KEY}" DisplayName "${APP}"
-  WriteRegStr HKCU "${KEY}" DisplayVersion "2.0.0"
+  WriteRegStr HKCU "${KEY}" DisplayVersion "2.1.0"
   WriteRegStr HKCU "${KEY}" DisplayIcon "$INSTDIR\app\icon.ico"
   WriteRegStr HKCU "${KEY}" UninstallString '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" NoModify 1

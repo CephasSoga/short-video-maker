@@ -3,7 +3,7 @@ Short Video Maker uses these free components, each under its own licence:
 Python 3.12 (PSF licence), NumPy (BSD), Pillow (MIT-CMU), certifi (MPL 2.0), ONNX Runtime (MIT), Microsoft Visual C++ runtime (redistributable).
 FFmpeg with x264 (GPL v3), run as a separate program. Source: https://ffmpeg.org and https://www.gyan.dev/ffmpeg/builds/
 sherpa-onnx (Apache 2.0), which includes espeak-ng (GPL v3). Source: https://github.com/k2-fsa/sherpa-onnx and https://github.com/espeak-ng/espeak-ng
-Kokoro-82M voices (Apache 2.0). Depth Anything V2 Small (Apache 2.0). Poppins and Schibsted Grotesk fonts (SIL Open Font Licence, see app\fonts).
+Kokoro-82M voices (Apache 2.0). Depth Anything V2 Small (Apache 2.0). Poppins and Inter fonts (SIL Open Font Licence, see app\fonts).
 
 The sample pictures of the looks were made with Agnes AI.
 

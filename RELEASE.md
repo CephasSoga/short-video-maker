@@ -1,21 +1,17 @@
 **[Download / Télécharger](../../releases/latest/download/Short.Video.Maker.Setup.exe)** (Windows 10 / 11)
 
 ## English
-- Real filmed scenes: people, animals and places that move, not just pictures
-- You choose the narrator: none, a few words, throughout, or your own text
-- A completely new design
-- Free filming can take from minutes to several hours. Paid fast filming is optional and off
-- The whole app in English and French
-- The app tells you when a new version is out and installs it in one click
+- A completely redesigned app: calmer, sharper and faster to use
+- Every option for your video in one panel, next to a live preview
+- Quick search for videos and actions with Ctrl K
+- Follow each scene while your video is being made, and keep browsing meanwhile
 
 If Windows says it protected your PC, choose **More info**, then **Run anyway**.
 
 ## Français
-- De vraies scènes filmées : des personnes, des animaux et des lieux qui bougent
-- Le narrateur est au choix : aucun, quelques mots, tout du long, ou votre propre texte
-- Un design entièrement nouveau
-- Le tournage gratuit prend de quelques minutes à plusieurs heures. Le tournage rapide payant est facultatif et désactivé
-- Toute l’application en français et en anglais
-- L’application vous prévient des nouvelles versions et les installe en un clic
+- Une application entièrement redessinée : plus sobre, plus nette et plus rapide à utiliser
+- Toutes les options de votre vidéo dans un seul panneau, à côté d’un aperçu
+- Une recherche rapide des vidéos et des actions avec Ctrl K
+- Suivez chaque scène pendant la création, et continuez à naviguer en attendant
 
 Si Windows indique qu’il a protégé votre ordinateur, choisissez **Informations complémentaires**, puis **Exécuter quand même**.
