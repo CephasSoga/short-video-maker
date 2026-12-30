@@ -23,7 +23,7 @@ jobs:
   windows:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 55
+    timeout-minutes: 80
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +33,7 @@ jobs:
         env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
       - run: ./tests/windows.ps1
         shell: pwsh
+        env: { AGNES: "${{ github.event_name == 'workflow_dispatch' && secrets.AGNES_API_KEY || '' }}" }   # films once for real before a release
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: windows-test, path: out, retention-days: 3 }
@@ -50,9 +51,10 @@ jobs:
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with: { name: installer, path: dist }
       - run: |
           (cd dist && sha256sum *.exe)
-          gh release create "v$VERSION" dist/*.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Short Video Maker $VERSION" --notes "Download **Short.Video.Maker.Setup.exe** below and open it. If Windows says it protected your PC, choose More info, then Run anyway. This file was installed and tested on real Windows before it was published."
+          gh release create "v$VERSION" dist/*.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Short Video Maker $VERSION" --notes-file RELEASE.md
         env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.publish }}" }

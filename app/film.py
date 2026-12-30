@@ -109,7 +109,9 @@ class Film:
                     i = can[0]
                     try: s.order(i); pace["next"] = time.time() + pace["gap"]; moved = time.time(); full = False; offline = 0
                     except Http as e:
-                        w = agnes.sort_out(e); logging.warning("order: %s", e)
+                        logging.warning("order: %s", e)
+                        try: w = agnes.sort_out(e)
+                        except agnes.Refused: s.again(i, True); continue
                         if e.code == 429: pace["gap"] = GAP[1]; w = max(w, min(pace["gap"], 62))
                         elif e.code == 0: offline += 1
                         else: full = True; w = min(w, 30)

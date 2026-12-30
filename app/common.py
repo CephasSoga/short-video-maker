@@ -5,7 +5,7 @@ WIN = sys.platform == "win32"
 
 class Friendly(Exception):
     """An error the user is told about: a sentence from i18n.py, by its name."""
-    def __init__(s, key, **kw): super().__init__(key); s.key, s.kw = key, kw
+    def __init__(s, key, /, **kw): super().__init__(key); s.key, s.kw = key, kw
 
 class Cancelled(Exception):
     pass
