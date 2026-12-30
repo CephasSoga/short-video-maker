@@ -1,7 +1,7 @@
 """Background music, composed and synthesised here, so there is no licence or copyright claim to worry about."""
 import numpy as np
 SR = 48000
-MOODS = {"none": "No music", "upbeat": "Upbeat", "calm": "Calm", "epic": "Epic", "mystery": "Mysterious", "happy": "Playful"}
+MOODS = ["none", "upbeat", "calm", "epic", "mystery", "happy"]
 P = { # bpm, root midi, chord list (semitones from root), drums, pluck pattern density, brightness
  "upbeat": (112, 45, [(0,3,7,10),(8,12,15,19),(3,7,10,14),(10,14,17,20)], 2, .8, .55),
  "calm":   (72, 48, [(0,4,7,11),(9,12,16,19),(5,9,12,16),(7,11,14,17)], 0, .5, .25),

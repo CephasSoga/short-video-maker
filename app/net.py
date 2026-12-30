@@ -1,4 +1,4 @@
-"""Online services: script writing and picture making. Everything here is free to use.
+"""Free services that need no account, used for the "animated pictures" kind of video. Real footage is in agnes.py.
 
 Two ways to get pictures:
   * no key: Pollinations "Classic" (one picture per 45 s, small logo in the corner)
@@ -45,16 +45,6 @@ def key():
     k = load_json(os.path.join(data_dir(), "settings.json"), {}) or {}
     return (k.get("account"), k.get("token")) if k.get("account") and k.get("token") else None
 
-def test_key(account, token):
-    """Makes one tiny real picture, so a pass means it will truly work."""
-    try:
-        cf_image("a red apple on a white table", 512, 512, 1, (account, token), count=False)
-    except Http as e:
-        logging.warning("key test: %s", e)
-        if e.code == 0: raise Friendly("Could not reach the internet. Check the connection and try again.")
-        if e.code == 429: return   # valid, just used up for today
-        raise Friendly("That key did not work. Check that both boxes were copied completely, and that the token was made with the “Workers AI” template.")
-
 # ---- text ----
 def _free_text(messages, wait):
     last = None
@@ -65,7 +55,7 @@ def _free_text(messages, wait):
             wait.mark("text")
             return json.loads(b)["choices"][0]["message"]["content"]
         except Http as e:
-            last = e; wait.mark("text", e.retry); logging.warning("text: %s", e)
+            last = e; wait.mark("text", e.retry and e.retry + .2); logging.warning("text: %s", e)
             if e.code == 402 and (e.retry or 0) > 600: break   # today's free allowance is used
             if e.code in (400, 401, 403, 404, 413): break
             if e.code == 0 and n >= 1: break
@@ -88,6 +78,8 @@ def _cf_text(messages, k):
     raise last
 
 def chat(messages, wait):
+    import agnes
+    if agnes.key(): return agnes.chat(messages, wait)
     k = key()
     if k:
         try: return _cf_text(messages, k)
@@ -110,7 +102,7 @@ def _count(add=0):
 
 def cf_image(prompt, w, h, seed, k, count=True):
     if count and _count() >= CF_DAILY:
-        raise Friendly("Today’s free pictures are used up. They come back at midnight UTC. Press “Try again” then: finished pictures are kept.")
+        raise Friendly("e_pics_day")
     bd = uuid.uuid4().hex
     body = "".join(f'--{bd}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{v}\r\n' for n, v in
                    (("prompt", prompt), ("width", w), ("height", h), ("seed", seed))) + f"--{bd}--\r\n"
@@ -141,15 +133,15 @@ def picture(prompt, fallback_prompt, w, h, seed, wait):
         except Http as e:
             last = e; logging.warning("picture try %d: %s", n, e)
             if k and e.code in (401, 403):
-                raise Friendly("The picture key no longer works. Open Settings to replace or remove it, then press “Try again”.")
+                raise Friendly("e_pics")
             if k and e.code == 429 and ("neurons" in e.body.lower() or "4006" in e.body):
-                raise Friendly("Today’s free pictures are used up. They come back at midnight UTC. Press “Try again” then: finished pictures are kept.")
+                raise Friendly("e_pics_day")
             if k: wait.sleep(e.retry or 4 * (n + 1))
             else:
-                wait.mark("image", e.retry)
+                wait.mark("image", e.retry and e.retry + .2)
                 if e.code in (402, 429, 503) and e.retry and waits < 40: waits += 1; n -= 1   # just "not yet": the free queue is shared
         except (ValueError, OSError, KeyError, TypeError) as e:
             last = e; logging.warning("picture try %d: %r", n, e); wait.mark("image")
     if isinstance(last, Http) and last.code == 0:
-        raise Friendly("The internet connection dropped, or the free picture service is unreachable. Check the connection and press “Try again”: finished pictures are kept.")
-    raise Friendly("The free picture service is busy or not answering right now. Press “Try again” in a few minutes: finished pictures are kept.")
+        raise Friendly("e_net")
+    raise Friendly("e_pics")

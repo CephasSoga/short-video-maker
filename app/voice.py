@@ -1,9 +1,9 @@
 """Narration. Runs as its own process: python voice.py job.json"""
 import json, os, sys, wave
 import numpy as np
-VOICES = {
- "en": [("Warm woman", 3), ("Bright woman", 2), ("Calm man", 16), ("Deep man", 14), ("British woman", 21), ("British man", 26)],
- "es": [("Woman", 28), ("Man", 29)], "fr": [("Woman", 30)], "it": [("Woman", 35), ("Man", 36)], "pt": [("Woman", 42), ("Man", 43)]}
+VOICES = {   # names are in ui/text.js
+ "en": [("woman_warm", 3), ("woman_bright", 2), ("man_calm", 16), ("man_deep", 14), ("woman_uk", 21), ("man_uk", 26)],
+ "es": [("woman", 28), ("man", 29)], "fr": [("woman", 30)], "it": [("woman", 35), ("man", 36)], "pt": [("woman", 42), ("man", 43)]}
 ESPEAK = {"es": "es", "fr": "fr", "it": "it", "pt": "pt-br"}
 
 def trim(x, sr):
