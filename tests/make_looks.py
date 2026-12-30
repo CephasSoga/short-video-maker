@@ -3,6 +3,16 @@ import io, logging, os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 out = os.environ["OUT"]; os.makedirs(out, exist_ok=True); logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 import agnes, film, make, script
+call0 = agnes.call; full = [0]
+def call(path, *a, **k):   # a readable log
+    t = time.time()
+    try: r = call0(path, *a, **k)
+    except Exception as e:
+        full[0] += "queue_full" in str(e)
+        if "queue_full" not in str(e) or full[0] % 20 == 1: logging.info("CALL %s %s (queue full %d times)", path.split("?")[0], str(e)[:400], full[0])
+        raise
+    logging.info("CALL %s %.1fs %s", path.split("?")[0], time.time() - t, str(r)[:500]); return r
+agnes.call = call
 from PIL import Image
 L = {
  "real": ("A surfer in a yellow wetsuit riding inside a glowing turquoise wave, seen from the water", "The surfer glides forward through the tube while the wave curls over and spray flies past the camera"),
