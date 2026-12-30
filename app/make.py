@@ -66,16 +66,20 @@ class Job:
         s.board(sc); s.at("voice" if any(x["say"] for x in sc["shots"]) else "write", 8)
         tl = load_json(s.p("timeline.json"))
         if not tl: tl = s.speak(sc); save_json(s.p("script.json"), sc); save_json(s.p("timeline.json"), tl)
+        whole = sc
+        if o["kind"] == "film": sc, ftl = script.takes(sc, tl)
+        else: ftl = tl
         s.board(sc)
-        f = film.Film(s, sc, tl, wait) if o["kind"] == "film" or o["kind"] == "pictures" and agnes.key() else None
+        f = film.Film(s, sc, ftl, wait) if o["kind"] == "film" or o["kind"] == "pictures" and agnes.key() else None
         if o["kind"] == "film":
             if not agnes.key(): raise Friendly("e_connect")
             for x in f.d["shots"]:   # "film again": give the shots that stayed pictures a new chance
                 if x["state"] == "picture": x.update(state="wait", id=None, tries=0, soft=False)
             f.shoot(); s.full = False; s.stills = sum(x["state"] == "picture" for x in f.d["shots"])
         else: s.pictures(sc, wait, f)
-        s.depth(sc, f)
-        out = s.render(sc, tl, f)
+        segs = f.segments() if o["kind"] == "film" else [{"a": a, "img": s.p(f"img{i}.png")} for i, a in enumerate(tl["cuts"])]
+        s.depth(segs)
+        out = s.render(whole, tl, segs)
         s.at("done", 100); s.status = "done"; s.result = out
         if not s.stills: shutil.rmtree(s.dir, ignore_errors=True)
 
@@ -148,23 +152,22 @@ class Job:
                     im.save(s.p("img.tmp"), "PNG"); os.replace(s.p("img.tmp"), s.p(f"img{i}.png")); s.thumb(i, im)
             s.shots[i].update(state="ready", thumb=True)
 
-    def depth(s, sc, f):
+    def depth(s, segs):
         if s.o["kind"] == "words": return
-        todo = [i for i in range(len(sc["shots"])) if os.path.exists(s.p(f"img{i}.png")) and not os.path.exists(s.p(f"dep{i}.png")) and not (s.o["kind"] == "film" and f.d["shots"][i]["state"] == "ready")]
+        todo = [g["img"] for g in segs if "img" in g and not os.path.exists(deep(g["img"]))]
         if not todo: return
         s.at("depth", 70); a = ["depth.py", os.path.join(models_dir(), "depth.onnx")]
-        for i in todo: a += [s.p(f"img{i}.png"), s.p(f"dep{i}.png")]
+        for p in todo: a += [p, deep(p)]
         try: s.worker(a, lambda k: s.at("depth", 70 + 4 * k // len(todo)))
         except RuntimeError: logging.exception("depth failed; using flat camera moves")   # still a good video
 
     # ---- the film itself ----
-    def render(s, sc, tl, f):
-        o = s.o; W, H = SHAPES[o["shape"]]; total = tl["total"]; frames = round(total * FPS); lib = _lib(); moving = o["kind"] == "film"; ends = tl["cuts"][1:] + [total]
-        filmed = {i for i, x in enumerate(f.d["shots"]) if x["state"] == "ready"} if moving else set()
-        s.at("mix", 74); audio(tl, o, s.p("audio.wav"), s.seed(), [(tl["cuts"][i], ends[i], film.sound(f.clip(i), music.SR, s.p("snd.raw"))) for i in sorted(filmed) if f.d["shots"][i].get("sound")])
+    def render(s, sc, tl, segs):
+        o = s.o; W, H = SHAPES[o["shape"]]; total = tl["total"]; frames = round(total * FPS); lib = _lib(); moving = o["kind"] == "film"; starts = [g["a"] for g in segs]; ends = starts[1:] + [total]
+        s.at("mix", 74); audio(tl, o, s.p("audio.wav"), s.seed(), [(g["a"], b, film.sound(g["clip"], music.SR, s.p("snd.raw"))) for g, b in zip(segs, ends) if "clip" in g and g["shot"].get("sound")])
         caps = Captions(tl["phrases"], W, H, big=o["kind"] == "words") if tl["phrases"] and (o.get("captions", True) or o["kind"] == "words") else None
-        cuts = tl["cuts"] + [total + 1]; X = 0 if moving else .4; r = random.Random(s.id); moves = []   # filmed shots meet in clean cuts, pictures melt into each other
-        for i in range(len(tl["cuts"])):
+        cuts = starts + [total + 1]; X = 0 if moving else .4; r = random.Random(s.id); moves = []   # filmed shots meet in clean cuts, pictures melt into each other
+        for i in range(len(starts)):
             moves.append(r.choice([m for m in range(len(MOVES)) if not moves or m != moves[-1]]))
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", sc["title"]).strip(" .")[:60] or "Video"
         out = os.path.join(videos_dir(), name + ".mp4"); k = 2
@@ -179,16 +182,16 @@ class Job:
         def shot(i):
             if i not in cache:
                 for q in [q for q in cache if q < i - 1]: del cache[q]
-                im = cover(Image.open(s.p(f"img{i}.png")).convert("RGB"), W, H)
-                d = Image.open(s.p(f"dep{i}.png")).convert("L") if os.path.exists(s.p(f"dep{i}.png")) else Image.new("L", (64, 64), 128)
+                im = cover(Image.open(p := segs[i]["img"]).convert("RGB"), W, H)
+                d = Image.open(deep(p)).convert("L") if os.path.exists(deep(p)) else Image.new("L", (64, 64), 128)
                 if d.size != (64, 64): d = cover(d, W // 3, H // 3)
                 cache[i] = np.ascontiguousarray(np.asarray(im)), np.ascontiguousarray(np.asarray(d))
             return cache[i]
         def draw(i, t, buf):
-            if i in filmed:
+            if "clip" in segs[i]:
                 if reel[0] != i:
                     if reel[1]: reel[1].close()
-                    reel[:] = i, film.Reader(f.clip(i), W, H, FPS, f.d["shots"][i], ends[i] - cuts[i])
+                    reel[:] = i, film.Reader(segs[i]["clip"], W, H, FPS, segs[i]["shot"], ends[i] - cuts[i])
                 return reel[1].next(buf)
             im, d = shot(i); a = max(0, cuts[i] - X / 2); b = min(cuts[i + 1] + X / 2, total); p = (t - a) / max(.1, b - a)
             c = [ctypes.c_float(v) for v in MOVES[moves[i]](p, flat=d.shape == (64, 64))]
@@ -221,6 +224,7 @@ class Job:
         save_json(os.path.join(net.data_dir(), "posts.json"), {**(load_json(os.path.join(net.data_dir(), "posts.json"), {}) or {}), os.path.basename(out): cap})
         return os.path.basename(out)
 
+def deep(p): return p[:-4] + "_depth.png"
 def ease(p): return p + (p * p * (3 - 2 * p) - p) * .5
 # each: zoom, pan x, pan y, parallax x, parallax y, depth zoom, rotation
 MOVES = [

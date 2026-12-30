@@ -25,7 +25,7 @@ LANGS = {"en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "pt"
 WPS = {"en": 2.65, "es": 2.6, "fr": 2.7, "it": 2.5, "pt": 2.5}   # spoken words per second
 TALK = {"none": 0, "light": .36, "full": .9}   # share of the video in which somebody speaks
 
-def n_shots(secs): return max(3, round(secs / 5))
+def n_shots(secs, film=False): return max(3, round(secs / (3.75 if film else 5)))
 def words(t): return len(t.split())
 
 def _json(t):
@@ -62,7 +62,7 @@ def _post(j): return {"caption": str(j.get("caption") or "").strip()[:400], "has
 
 def write(o, wait):
     secs, lang, talk = o["seconds"], o["lang"], o.get("talk", "light")
-    n, total = n_shots(secs), int(secs * WPS[lang] * TALK[talk])
+    n, total = n_shots(secs, o.get("kind") == "film"), int(secs * WPS[lang] * TALK[talk])
     if talk == "none":
         voice = 'There is no narrator at all: the story must be completely clear from what happens on screen. Set "say" to "" in every shot.'
     elif talk == "light":
@@ -76,7 +76,7 @@ def write(o, wait):
             "Tell one small story with a beginning, a turn and an ending that lands. The first shot must hook the viewer at once with something surprising in motion. "
             "Do not invent statistics, quotes or claims about real people, and do not show real people.")
     user = (f"Idea: {o['prompt']}\n\nVisual style: {style_text(o) or 'choose the visual style that best fits the idea'}\nLanguage of title, say, caption and hashtags: {LANGS[lang]}\n"
-            f"Exactly {n} shots, whose \"seconds\" (4 to 8 each) add up to {secs}. {voice}")
+            f"Exactly {n} shots, whose \"seconds\" (3 to 6 each) add up to {secs}. {voice}")
     msgs = [{"role": "system", "content": sysm}, {"role": "user", "content": user}]
     last = best = None
     for _ in range(3):
@@ -153,5 +153,26 @@ def still_prompt(sc, x, o, ref=False):
     return _join(style_text(o), "The reference picture only shows who the characters are: keep their faces, clothes and colors, but place them in a completely new scene with a new pose, angle and framing, caught in the middle of the action, looking at what they do and not at the camera" if ref else "", x["show"], _who(sc, x["show"]), sc["look"], "A single full-frame image, no borders, no text, no letters")
 def plain_prompt(sc, o): return _join(style_text(o) or "beautiful cinematic scenery", f"Scenic, peaceful background about {sc['title']}", "No people, no text")
 def clip_prompt(sc, x, o, still):
+    b = x.get("beats") or []
+    if len(b) > 1:   # one order, several shots: the free queue is counted in orders
+        t = [f"{'Shot 1' if not k else f'Cut to shot {k + 1}'}, {round(y['from'])} to {round(y['to'])} seconds: {y['show'].rstrip('. ')}. {y['move'].rstrip('. ')}. Camera: {y['camera'].rstrip('. ')}" for k, y in enumerate(b)]
+        return _join(style_text(o), f"{len(b)} shots with clean cuts between them", *t, "The same characters, clothes and places in every shot", _who(sc, " ".join(y["show"] for y in b)), sc["look"],
+                     "Smooth believable motion. Natural sound of the scenes only: nobody speaks, no music. No text, no subtitles")
     return _join(style_text(o), "" if still else x["show"], "" if still else _who(sc, x["show"]), x["move"] or "gentle natural movement in the scene", f"Camera: {x['camera']}", "" if still else sc["look"],
                  "One continuous take with no cuts, smooth believable motion, consistent characters. Natural sound of the scene only: nobody speaks, no music. No text, no subtitles")
+
+def takes(sc, tl, most=12.3):
+    """Groups neighbouring shots into as few orders of up to 12 seconds as possible, evenly filled."""
+    c = tl["cuts"] + [tl["total"]]; n = len(sc["shots"]); best = [(0, 0.0, 0)] + [None] * n
+    for j in range(1, n + 1):
+        for i in range(j):
+            d = c[j] - c[i]
+            if best[i] and (d <= most or i == j - 1):
+                q = (best[i][0] + 1, best[i][1] + d * d, i)
+                if best[j] is None or q < best[j]: best[j] = q
+    g, j = [], n
+    while j: g.insert(0, (best[j][2], j)); j = best[j][2]
+    r = []
+    for i, j in g:
+        x = sc["shots"][i:j]; r.append({**x[0], "say": " ".join(y["say"] for y in x if y["say"]), "beats": [{**y, "from": c[i + k] - c[i], "to": c[i + k + 1] - c[i]} for k, y in enumerate(x)]})
+    return {**sc, "shots": r}, {"cuts": [c[i] for i, _ in g], "total": tl["total"]}

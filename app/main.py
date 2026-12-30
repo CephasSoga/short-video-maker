@@ -22,9 +22,8 @@ def resume():
         o = load_json(os.path.join(JOBS, d, "job.json"))
         if o:
             job = make.Job(d, o, os.path.join(JOBS, d)); job.status, job.error = "failed", ("e_resume", {})
-            sc = load_json(job.p("script.json"))
-            if sc: job.board(sc)
-            for a, x in zip(job.shots, (load_json(job.p("film.json")) or {}).get("shots", [])): a["state"] = x["state"]
+            sc = load_json(job.p("script.json")); job.title = sc["title"] if sc else ""
+            job.shots = [{"say": "", "state": x["state"], "thumb": os.path.exists(job.p(f"thumb{i}.jpg"))} for i, x in enumerate((load_json(job.p("film.json")) or {}).get("shots", []))]
             return
 
 def awake(on):

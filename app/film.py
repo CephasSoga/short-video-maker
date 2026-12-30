@@ -39,7 +39,7 @@ class Film:
         for i, x in enumerate(s.d["shots"]): job.shots[i]["state"] = x["state"]; job.shots[i]["thumb"] = os.path.exists(job.p(f"thumb{i}.jpg"))
     def save(s): save_json(s.path, s.d)
     def set(s, i, state): s.d["shots"][i]["state"] = s.j.shots[i]["state"] = state; s.save()
-    def img(s, i): return s.j.p(f"img{i}.png")
+    def img(s, i, k=0): return s.j.p(f"img{i}_{k}.png" if k else f"img{i}.png")
     def clip(s, i): return s.j.p(f"clip{i}.mp4")
 
     def reference(s):
@@ -53,23 +53,27 @@ class Film:
             except (agnes.Refused, KeyError, ValueError, OSError) as e: logging.warning("no reference picture: %r", e); s.d["ref"] = None
         s.d["refdone"] = True; s.save()
 
-    def still(s, i):
-        x, sh = s.sc["shots"][i], s.d["shots"][i]; ref = s.d["ref"] if s.d["ref"] and script._who(s.sc, x["show"]) and time.time() - s.d.get("refat", 0) < 3000 else None
+    def still(s, i, k=0):
+        x, sh = s.sc["shots"][i], s.d["shots"][i]; x = x["beats"][k] if k else x; ref = s.d["ref"] if s.d["ref"] and script._who(s.sc, x["show"]) and time.time() - s.d.get("refat", 0) < 3000 else None
         tries = [(script.still_prompt(s.sc, x, s.o, True), [ref])] if ref else []
         tries += [(script.still_prompt(s.sc, x, s.o), []), (script.plain_prompt(s.sc, s.o), [])]
-        for k, (p, refs) in enumerate(tries):
+        for q, (p, refs) in enumerate(tries):
             try:
                 raw, url = agnes.image(p, s.ratio, s.wait, refs); im = Image.open(io.BytesIO(raw)).convert("RGB"); break
-            except (agnes.Refused, KeyError, IndexError, ValueError, OSError) as e: logging.warning("still %d try %d: %r", i, k, e)
-        else: sh["nostill"] = True; s.save(); return False
-        im.save(s.img(i) + ".tmp", "PNG"); os.replace(s.img(i) + ".tmp", s.img(i)); s.j.thumb(i, im)
+            except (agnes.Refused, KeyError, IndexError, ValueError, OSError) as e: logging.warning("still %d try %d: %r", i, q, e)
+        else:
+            if not k: sh["nostill"] = True; s.save()
+            return False
+        im.save(s.img(i, k) + ".tmp", "PNG"); os.replace(s.img(i, k) + ".tmp", s.img(i, k))
+        if k: return True
+        s.j.thumb(i, im)
         sh.update(still=url, at=time.time(), nostill=url is None); s.set(i, "still"); return True
 
     def order(s, i):
         x, sh = s.sc["shots"][i], s.d["shots"][i]; use = sh["still"] if sh["tries"] < 2 else None
         if sh["tries"] < 2 and not use: sh["tries"] = 2
         a, b = s.tl["cuts"][i], (s.tl["cuts"] + [s.tl["total"]])[i + 1]; secs = max(4, min(12, int(np.ceil(b - a - .05))))
-        sh["id"] = agnes.film(script.clip_prompt(s.sc, {**x, "move": ""} if sh["soft"] else x, s.o, use), secs, s.ratio, use, m := agnes.PAID if s.o.get("fast") else agnes.VIDEO)
+        sh["id"] = agnes.film(script.clip_prompt(s.sc, {**x, "move": "", "beats": [{**y, "move": "gentle natural movement"} for y in x.get("beats", [])]} if sh["soft"] else x, s.o, use), secs, s.ratio, use, m := agnes.PAID if s.o.get("fast") else agnes.VIDEO)
         sh["model"] = m; sh["sent"] = time.time(); s.set(i, "film"); logging.info("shot %d ordered, %d s, try %d", i, secs, sh["tries"])
 
     def again(s, i, refused=False):
@@ -150,7 +154,20 @@ class Film:
             s.wait.sleep(min(1, POLL / 4))
         for i, x in enumerate(s.d["shots"]):
             if x["state"] == "picture" and not os.path.exists(s.img(i)) and not s.still(i): s.j.bare(i)
-            if x["state"] != "ready": s.set(i, "picture")
+            if x["state"] != "ready":
+                s.set(i, "picture"); n = len(s.sc["shots"][i].get("beats", []))
+                for k in range(1, n):   # a picture for every shot this scene should have had
+                    s.j.at("pics", 70)
+                    if not os.path.exists(s.img(i, k)): s.still(i, k)
+
+    def segments(s):
+        """What the finished video is cut from: filmed scenes, and a picture per shot where filming failed."""
+        c = s.tl["cuts"] + [s.tl["total"]]; r = []
+        for i, x in enumerate(s.d["shots"]):
+            if x["state"] == "ready": r.append({"a": c[i], "clip": s.clip(i), "shot": x}); continue
+            for k, y in enumerate(s.sc["shots"][i].get("beats") or [{"from": 0}]):
+                if not k or os.path.exists(s.img(i, k)): r.append({"a": c[i] + y["from"], "img": s.img(i, k)})
+        return r
 
 class Reader:
     """Plays one filmed shot frame by frame at the size and pace of the finished video."""
