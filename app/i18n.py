@@ -8,7 +8,7 @@ T = {
  "cast": ("Designing the characters", "Création des personnages"),
  "film": ("Filming the scenes", "Tournage des scènes"),
  "film_n": ("{done} of {n} scenes ready", "Scènes prêtes : {done} sur {n}"),
- "film_queue": ("{done} of {n} scenes ready. The free studio is full, waiting for a place", "Scènes prêtes : {done} sur {n}. Le studio gratuit est complet, nous attendons une place"),
+ "film_queue": ("{done} of {n} scenes ready, waiting for a free place", "Scènes prêtes : {done} sur {n}, en attente d’une place libre"),
  "pics": ("Creating the pictures", "Création des images"),
  "pics_n": ("Picture {i} of {n}", "Image {i} sur {n}"),
  "depth": ("Adding camera movement", "Ajout des mouvements de caméra"),

@@ -56,7 +56,7 @@ class H(http.server.BaseHTTPRequestHandler):
             k=f"i{len(FILES)}.jpg";FILES[k]=picture(w,h,n['s']);print('still',d['prompt'][:230],d['extra_body'].get('image'),flush=True);return s.o(200,{"data":[{"url":ME+'/f/'+k}]})
         if s.path=='/v1/videos':
             n['v']+=1
-            if n['v']%5==2:return s.o(503,{"error":{"code":"video_queue_full","message":"queue is full"}})
+            if n['v']%5==2 or MODE['m']=='full':return s.o(503,{"error":{"code":"video_queue_full","message":"queue is full"}})
             if time.time()-last['v']<GAP:return s.o(429,{"error":{"message":"rate limit"}})
             if 'FORBIDDEN' in d['prompt']:return s.o(400,{"error":{"code":"content_policy_violation"}})
             assert d['model']=='agnes-video-2.5-flash' and 4<=int(d['seconds'])<=12 and (d['mode']=='keyframe')==('first_frame' in d),d

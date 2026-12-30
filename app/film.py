@@ -9,6 +9,7 @@ from common import Friendly, ffmpeg, load_json, popen_flags, save_json
 from net import Http, fetch
 
 GAP = [float(os.environ.get("SVM_GAP_FILM", "21")), float(os.environ.get("SVM_GAP_FILM_SLOW", "62"))]   # try the faster pace, settle for the slower one
+KNOCK = float(os.environ.get("SVM_KNOCK", "3"))   # a full free queue turns orders away at no cost and opens for moments, so it pays to ask often
 POLL = float(os.environ.get("SVM_POLL", "10"))
 pace = {"gap": GAP[0], "next": 0.0}
 
@@ -99,9 +100,15 @@ class Film:
             todo = [i for i, x in enumerate(s.d["shots"]) if x["state"] not in ("ready", "picture")]; ready = n - len(todo)
             if not todo: break
             unsent = [i for i in todo if not s.d["shots"][i]["id"]]; now = time.time()
+            s.j.full = full
+            if s.j.finish:   # the user would rather not wait for the queue
+                for i in todo:
+                    if not os.path.exists(s.img(i)) and not s.still(i): s.j.bare(i)
+                    s.set(i, "picture")
+                break
             half = sum(.35 for i in todo if s.d["shots"][i]["id"]) + sum(.12 for i in unsent if s.d["shots"][i]["still"])
             s.j.at("film", 17 + int(53 * (ready + half) / n), ("film_queue" if full else "film_n", {"done": ready, "n": n}), len(unsent) * pace["gap"] + 150 + n * 6)
-            if now - moved > 45 * 60: raise Friendly("e_full")
+            if now - moved > 90 * 60: raise Friendly("e_full")
             try:
                 can = [i for i in unsent if s.d["shots"][i]["still"] or s.d["shots"][i]["nostill"] or s.d["shots"][i]["tries"] >= 2]
                 draw = [i for i in unsent if i not in can]
@@ -109,14 +116,14 @@ class Film:
                     i = can[0]
                     try: s.order(i); pace["next"] = time.time() + pace["gap"]; moved = time.time(); full = False; offline = 0
                     except Http as e:
-                        logging.warning("order: %s", e)
+                        if not full: logging.warning("order: %s", e)
                         try: w = agnes.sort_out(e)
                         except agnes.Refused: s.again(i, True); continue
                         if e.code == 429: pace["gap"] = GAP[1]; w = max(w, min(pace["gap"], 62))
                         elif e.code == 0: offline += 1
-                        else: full = True; w = min(w, 30)
+                        else: full = "queue" in e.body.lower() or full; w = KNOCK if "queue" in e.body.lower() else min(w, 20)
                         if offline > 6: raise Friendly("e_net")
-                        pace["next"] = time.time() + w * min(1, GAP[1] / 62)
+                        pace["next"] = time.time() + w * (1 if w == KNOCK else min(1, GAP[1] / 62))
                     except agnes.Refused as e: logging.warning("shot %d refused: %s", i, e); s.again(i, True)
                     except (KeyError, ValueError, TypeError) as e: logging.warning("order answer: %r", e); pace["next"] = time.time() + pace["gap"]; s.again(i)
                 elif draw: s.still(draw[0]); moved = time.time()
@@ -126,7 +133,7 @@ class Film:
                     polled[i] = time.time(); s.j.check()
                     try: st, url = agnes.clip(x["id"]); offline = 0
                     except Http as e:
-                        if e.code == 404 and time.time() - x["sent"] > 120: s.again(i); continue
+                        if e.code == 404 and time.time() - x["sent"] > 900: s.again(i); continue   # new clips can stay invisible for minutes
                         if e.code != 404: agnes.sort_out(e)
                         if e.code == 429: polled = {q: time.time() + POLL for q in todo}
                         offline += e.code == 0

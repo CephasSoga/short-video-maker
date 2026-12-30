@@ -19,7 +19,7 @@ if (-not (Test-Path $lnk)) { throw 'no desktop icon' }
 "--- stand-in services, opened from the desktop icon"
 $mock = Start-Process "$app\python\python.exe" "-I", "tests\mock.py", "8901", "0.4", "`"$env:F`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$shots\mock.txt"
 function Fake { $m = 'http://127.0.0.1:8901'; $env:SVM_IMG_URL = $env:SVM_TXT_URL = $env:SVM_CF_URL = $env:SVM_AGNES_URL = $m; $env:SVM_UPDATE_URL = "$m/release"; $env:SVM_UPDATE_HOST = "$m/"
-  $env:SVM_GAP = '0.5'; $env:SVM_GAP_IMAGE = '0.1'; $env:SVM_GAP_FILM = '0.6'; $env:SVM_GAP_FILM_SLOW = '1.2'; $env:SVM_POLL = '0.5' }
+  $env:SVM_GAP = '0.5'; $env:SVM_GAP_IMAGE = '0.1'; $env:SVM_GAP_FILM = '0.6'; $env:SVM_GAP_FILM_SLOW = '1.2'; $env:SVM_POLL = '0.5'; $env:SVM_KNOCK = '0.5' }
 Fake
 Start-Process $lnk; Start-Sleep 12; Shot 'window'
 if (-not (Running)) { Get-Content "$env:D\log.txt"; throw 'app did not start' }

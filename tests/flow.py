@@ -40,6 +40,10 @@ if part('film'):
     j=film(shape='square',talk='own',prompt='The lamp is lit. Nobody sees it but the whale.');d,v,a=media(j['result']);ok('square, own words',j['status']=='done' and '1080x1080' in v and d>=14.8,d)
 if part('stubborn'):
     mode('nofilm');j=film(talk='full',seconds=15);ok('scenes that cannot be filmed',j['status']=='done' and j['note'],j['note'],j['error']);mode('ok');api('/api/retry',{});j=wait();ok('film them again',j['status']=='done' and not j['note'],j['result'])
+if part('full'):
+    mode('full');api('/api/make',O);e=time.time()+60
+    while not api('/api/state')['job']['full'] and time.time()<e:time.sleep(.3)
+    ok('queue full is shown',api('/api/state')['job']['full']);api('/api/finish',{});j=wait();ok('finish with pictures',j['status']=='done' and j['note'],j['note']);mode('ok')
 if part('cancel'):
     api('/api/make',{**O,"seconds":60});time.sleep(4);api('/api/cancel',{});ok('cancel',api('/api/state')['job']['status']=='cancelled');j=film(kind='words',talk='own');ok('words, right after',j['status']=='done',media(j['result'])[0]);ok('nothing left behind',not os.listdir(os.environ['D']+'/jobs'),os.listdir(os.environ['D']+'/jobs'))
     j=film(kind='pictures',talk='light',shape='wide');ok('pictures with an account',j['status']=='done',j['error'])

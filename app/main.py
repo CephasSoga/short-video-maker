@@ -77,7 +77,7 @@ def state():
     if j:
         note = tr("n_still1") if j.stills == 1 else tr("n_still", n=j.stills) if j.stills else ""
         r["job"] = {"id": j.id, "status": "cancelled" if j.cancelled else j.status, "stage": tr(j.stage), "step": j.stage, "pct": j.pct, "detail": say(j.detail), "eta": j.eta, "error": say(j.error), "code": j.error and j.error[0],
-                    "result": j.result, "title": j.title, "note": note, "shape": j.o["shape"], "kind": j.o["kind"], "shots": [dict(x) for x in j.shots]}
+                    "result": j.result, "title": j.title, "note": note, "shape": j.o["shape"], "kind": j.o["kind"], "full": j.full and not j.finish, "shots": [dict(x) for x in j.shots]}
     return r
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -101,12 +101,13 @@ class H(http.server.BaseHTTPRequestHandler):
         try:
             if s.u == "/":
                 import i18n, music, script, voice
-                boot = {"styles": list(script.STYLES), "langs": list(script.LANGS), "wps": script.WPS, "voices": {k: [x[0] for x in v] for k, v in voice.VOICES.items()}, "moods": music.MOODS, "version": VERSION, "token": TOKEN, "lang": i18n.lang()}
+                boot = {"styles": list(script.STYLES), "langs": list(script.LANGS), "wps": script.WPS, "voices": {k: [x[0] for x in v] for k, v in voice.VOICES.items()}, "moods": music.MOODS, "version": VERSION, "token": TOKEN, "lang": i18n.lang(), "clips": [k for k in script.STYLES if os.path.exists(os.path.join(HERE, "ui", f"look_{k}.mp4"))]}
                 ui = lambda n: open(os.path.join(HERE, "ui", n), encoding="utf-8").read()
                 h = ui("index.html").replace("/*TEXT*/", ui("text.js")).replace("/*BOOT*/", json.dumps(boot, ensure_ascii=False).replace("<", "\\u003c"))
                 return s.out(200, h.replace("?t=TOKEN", "?t=" + TOKEN).encode(), "text/html; charset=utf-8")
-            if s.u.startswith("/ui/") and re.fullmatch(r"[a-z0-9_]+\.(jpg|ttf)", s.u[4:]):
+            if s.u.startswith("/ui/") and re.fullmatch(r"[a-z0-9_]+\.(jpg|ttf|mp4)", s.u[4:]):
                 p = os.path.join(HERE, "fonts" if s.u.endswith("ttf") else "ui", s.u[4:])
+                if s.u.endswith("mp4"): return s.video(p)
                 return s.out(200, open(p, "rb").read(), "image/jpeg" if s.u.endswith("jpg") else "font/ttf", [("Cache-Control", "max-age=86400")])
             m = re.fullmatch(r"/shot/([0-9a-f]+)/(\d+)\.(jpg|mp4)", s.u)
             if m:   # scenes of the video being made
@@ -148,6 +149,8 @@ class H(http.server.BaseHTTPRequestHandler):
             elif s.u == "/api/retry": start()
             elif s.u == "/api/cancel":
                 if job: job.stop()
+            elif s.u == "/api/finish":
+                if job: job.finish = True
             elif s.u == "/api/show":
                 p = vpath(d["name"]) if d.get("name") else videos_dir()
                 if WIN: subprocess.Popen(f'explorer /select,"{p}"' if d.get("name") else ["explorer", p])
