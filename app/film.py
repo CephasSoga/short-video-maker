@@ -107,8 +107,8 @@ class Film:
                     s.set(i, "picture")
                 break
             half = sum(.35 for i in todo if s.d["shots"][i]["id"]) + sum(.12 for i in unsent if s.d["shots"][i]["still"])
-            s.j.at("film", 17 + int(53 * (ready + half) / n), ("film_queue" if full else "film_n", {"done": ready, "n": n}), len(unsent) * pace["gap"] + 150 + n * 6)
-            if now - moved > 90 * 60: raise Friendly("e_full")
+            s.j.at("film", 17 + int(53 * (ready + half) / n), ("film_queue" if full else "film_n", {"done": ready, "n": n}), len(unsent) * pace["gap"] + (540 if unsent else max([60] + [540 - (now - s.d["shots"][i]["sent"]) for i in todo])) + n * 6)
+            if now - moved > 8 * 3600: raise Friendly("e_full")
             try:
                 can = [i for i in unsent if s.d["shots"][i]["still"] or s.d["shots"][i]["nostill"] or s.d["shots"][i]["tries"] >= 2]
                 draw = [i for i in unsent if i not in can]

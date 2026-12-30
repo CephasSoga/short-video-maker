@@ -19,6 +19,7 @@ T = {
  "e_own": ("In this mode the narrator says exactly what you type. Please write at least a sentence or two.", "Dans ce mode, le narrateur dit exactement ce que vous écrivez. Écrivez au moins une ou deux phrases."),
  "e_long": ("That is about {s} seconds of speech and the limit is 60. Please shorten it to about {w} words.", "Cela fait environ {s} secondes de parole et la limite est de 60. Raccourcissez le texte à environ {w} mots."),
  "e_busy": ("A video is already being made. Please wait for it to finish.", "Une vidéo est déjà en cours. Attendez qu’elle soit terminée."),
+ "e_resume": ("The app was closed before your last video was finished. Choose Continue to carry on where it stopped.", "L’application a été fermée avant la fin de votre dernière vidéo. Choisissez Continuer pour reprendre là où elle s’est arrêtée."),
  "e_nothing": ("There is nothing to continue.", "Il n’y a rien à reprendre."),
  "e_connect": ("Connect your free Agnes account to film real scenes.", "Connectez votre compte Agnes gratuit pour tourner de vraies scènes."),
  "e_net": ("The internet connection dropped. Check it, then choose Continue. Everything finished so far is kept.", "La connexion internet a été coupée. Vérifiez-la, puis choisissez Continuer. Tout ce qui est terminé est conservé."),
